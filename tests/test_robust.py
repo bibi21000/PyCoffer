@@ -3,6 +3,7 @@
 
 """
 import os
+from pathlib import Path
 import io
 import sys
 import glob
@@ -61,7 +62,7 @@ def test_open_corrupted_file(random_path):
     keys = CofferStore.gen_params()
     with CofferStore(fname, mode='w', temp_dir=random_path, **keys) as ff:
         ff.write(randbytes(2000), 'f.data')
-    raw = bytearray(open(fname, 'rb').read())
+    raw = bytearray(Path(fname).read_bytes())
     raw[len(raw) // 2] ^= 0xFF
     with open(fname, 'wb') as f:
         f.write(raw)
@@ -285,9 +286,9 @@ def test_extract_and_delete(random_path):
         assert ff.getmembers() == []
         with pytest.raises(FileNotFoundError):
             ff.delete('two.data')
-    assert open(os.path.join(out, 'd/one.data'), 'rb').read() == b'one'
-    assert open(os.path.join(out, 'two.data'), 'rb').read() == b'two'
-    assert open(os.path.join(out, 'all', 'd/one.data'), 'rb').read() == b'one'
+    assert Path(os.path.join(out, 'd/one.data')).read_bytes() == b'one'
+    assert Path(os.path.join(out, 'two.data')).read_bytes() == b'two'
+    assert Path(os.path.join(out, 'all', 'd/one.data')).read_bytes() == b'one'
 
 
 def test_text_and_lines(random_path):
@@ -343,7 +344,7 @@ def test_null_crypt_open_is_a_plain_file(random_path):
         with ff.crypt_open(ext, 'wb') as f:
             assert not isinstance(f, Coffer)
             f.write(b'clear')
-    assert open(ext, 'rb').read() == b'clear'
+    assert Path(ext).read_bytes() == b'clear'
 
 
 def test_gen_params_and_roundtrip(random_path):
@@ -552,7 +553,7 @@ def test_cli_extract_one_file(coffer_conf, random_path):
         ff.write(b'abc', 'sub/a')
     result = runner.invoke(main_cli.extract, base + ['--file', 'sub/a', '--path', random_path])
     assert result.exit_code == 0
-    assert open(os.path.join(random_path, 'sub/a'), 'rb').read() == b'abc'
+    assert Path(os.path.join(random_path, 'sub/a')).read_bytes() == b'abc'
 
 
 def test_cli_check_system(coffer_conf):
@@ -812,7 +813,7 @@ def test_crypt_plugin_roundtrip(coffer_conf, random_path):
     dec = os.path.join(random_path, 'd.txt')
     assert runner.invoke(crypt_cli.crypt, base + ['-s', src, '-t', enc]).exit_code == 0
     assert runner.invoke(crypt_cli.decrypt, base + ['-s', enc, '-t', dec]).exit_code == 0
-    assert open(dec, 'rb').read() == b'content'
+    assert Path(dec).read_bytes() == b'content'
 
 
 # --------------------------------------------------------------------------
@@ -822,6 +823,8 @@ def test_crypt_plugin_roundtrip(coffer_conf, random_path):
 def test_malloc_import_has_no_side_effect(capsys):
     import importlib
     import tracemalloc
+    # A debug helper which is not always shipped
+    pytest.importorskip('pycoffer.malloc')
     sys.modules.pop('pycoffer.malloc', None)
     was_tracing = tracemalloc.is_tracing()
     mod = importlib.import_module('pycoffer.malloc')
@@ -833,7 +836,7 @@ def test_malloc_import_has_no_side_effect(capsys):
 
 def test_malloc_display_top(capsys):
     import tracemalloc
-    from pycoffer import malloc
+    malloc = pytest.importorskip('pycoffer.malloc')
     tracemalloc.start()
     try:
         data = [bytes(1000) for _ in range(50)]  # noqa F841
@@ -871,3 +874,34 @@ def test_check_system_survives_errors(mocker):
     assert 'Os :' not in result.output
     assert 'Specific' not in result.output
     assert 'Ldd' not in result.output
+
+
+def test_no_classmethod_stacked_on_a_descriptor():
+    """``@classmethod`` can't be chained with ``@property`` / ``@reify`` since
+    Python 3.13 : the attribute is then the descriptor itself (and not its value).
+    This is detected here whatever the version of Python running the tests.
+    """
+    import ast
+    import pycoffer
+
+    root = os.path.dirname(pycoffer.__file__)
+    bad = []
+    for dirpath, _, files in os.walk(root):
+        for fname in files:
+            if not fname.endswith('.py'):
+                continue
+            path = os.path.join(dirpath, fname)
+            with open(path, encoding='utf-8') as f:
+                tree = ast.parse(f.read(), filename=path)
+            for node in ast.walk(tree):
+                if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
+                    names = {d.id for d in node.decorator_list if isinstance(d, ast.Name)}
+                    if 'classmethod' in names and names & {'property', 'reify', 'cached_property'}:
+                        bad.append('%s:%s %s' % (os.path.relpath(path, root), node.lineno, node.name))
+    assert bad == []
+
+
+def test_all_plugins_cli_are_available():
+    """main.py builds its commands from every plugin : none must fail to load"""
+    for plg in Plugin.collect_cli():
+        assert callable(plg.cli().main)

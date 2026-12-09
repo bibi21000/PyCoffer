@@ -40,7 +40,6 @@ except ImportError:
 class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
     desc = "Use FIDO "
 
-    @classmethod
     @reify
     def _imp_lib_cli(cls):
         """Lazy loader for lib cli"""
@@ -52,63 +51,54 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         """Lazy loader for click"""
         return cls._imp_lib_cli.cli
 
-    @classmethod
     @reify
     def _imp_fido2_hid(cls):
         """Lazy loader for lib fido2.hid"""
         import importlib
         return importlib.import_module('fido2.hid')
 
-    @classmethod
     @reify
     def _imp_fido2_client(cls):
         """Lazy loader for lib fido2.client"""
         import importlib
         return importlib.import_module('fido2.client')
 
-    @classmethod
     @reify
     def _imp_fido2_ctap(cls):
         """Lazy loader for lib fido2.ctap"""
         import importlib
         return importlib.import_module('fido2.ctap')
 
-    @classmethod
     @reify
     def _imp_fido2_ctap2(cls):
         """Lazy loader for lib fido2.ctap2"""
         import importlib
         return importlib.import_module('fido2.ctap2')
 
-    @classmethod
     @reify
     def _imp_fido2_ctap2_extensions(cls):
         """Lazy loader for lib fido2.ctap2.extensions"""
         import importlib
         return importlib.import_module('fido2.ctap2.extensions')
 
-    @classmethod
     @reify
     def _imp_fido2_ctap2_pin(cls):
         """Lazy loader for lib fido2.ctap2.pin"""
         import importlib
         return importlib.import_module('fido2.ctap2.pin')
 
-    @classmethod
     @reify
     def _imp_fido2_webauthn(cls):
         """Lazy loader for lib fido2.webauthn"""
         import importlib
         return importlib.import_module('fido2.webauthn')
 
-    @classmethod
     @reify
     def _imp_fido2_cose(cls):
         """Lazy loader for lib fido2.cose"""
         import importlib
         return importlib.import_module('fido2.cose')
 
-    @classmethod
     @reify
     def _imp_secrets(cls):
         """Lazy loader for secrets
@@ -116,7 +106,6 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         import importlib
         return importlib.import_module('secrets')
 
-    @classmethod
     @reify
     def _imp_string(cls):
         """Lazy loader for string

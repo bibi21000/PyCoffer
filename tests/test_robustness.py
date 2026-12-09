@@ -6,6 +6,7 @@ corrupt what is already stored.
 """
 import io
 import os
+from pathlib import Path
 import sys
 import glob
 import json
@@ -52,13 +53,13 @@ def coffer(random_path):
 @pytest.mark.parametrize('exc', [OSError('disk full'), RuntimeError('boom'), KeyboardInterrupt(), MemoryError()])
 def test_failure_while_writing_keeps_previous_coffer(coffer, random_path, exc):
     cls, fname, keys, content = coffer
-    before = open(fname, 'rb').read()
+    before = Path(fname).read_bytes()
     ff = cls(fname, mode='a', temp_dir=random_path, **keys).open()
     ff.write(b'new', 'new')
     with mock.patch.object(cls, '_write_container', side_effect=exc):
         with pytest.raises(type(exc)):
             ff.close()
-    assert open(fname, 'rb').read() == before
+    assert Path(fname).read_bytes() == before
     assert sorted(os.listdir(random_path)) == ['c.coffer']
     assert clear_dirs(random_path) == []
     assert read_all(cls, fname, keys, random_path) == content
@@ -67,7 +68,7 @@ def test_failure_while_writing_keeps_previous_coffer(coffer, random_path, exc):
 def test_failure_in_the_middle_of_the_container(coffer, random_path):
     """The container is half written when it fails"""
     cls, fname, keys, content = coffer
-    before = open(fname, 'rb').read()
+    before = Path(fname).read_bytes()
     ff = cls(fname, mode='a', temp_dir=random_path, **keys).open()
     for i in range(10):
         ff.write(os.urandom(2000), 'big%s' % i)
@@ -83,14 +84,14 @@ def test_failure_in_the_middle_of_the_container(coffer, random_path):
         with pytest.raises(OSError):
             ff.close()
     assert calls['n'] == 5
-    assert open(fname, 'rb').read() == before
+    assert Path(fname).read_bytes() == before
     assert sorted(os.listdir(random_path)) == ['c.coffer']
 
 
 @pytest.mark.parametrize('where', ['_fsync_path', 'replace'])
 def test_failure_when_committing_keeps_previous_coffer(coffer, random_path, where):
     cls, fname, keys, content = coffer
-    before = open(fname, 'rb').read()
+    before = Path(fname).read_bytes()
     ff = cls(fname, mode='a', temp_dir=random_path, **keys).open()
     ff.write(b'new', 'new')
     target = mock.patch.object(cls, '_fsync_path', side_effect=OSError('io error')) \
@@ -98,14 +99,14 @@ def test_failure_when_committing_keeps_previous_coffer(coffer, random_path, wher
     with target:
         with pytest.raises(OSError):
             ff.close()
-    assert open(fname, 'rb').read() == before
+    assert Path(fname).read_bytes() == before
     assert sorted(os.listdir(random_path)) == ['c.coffer']
 
 
 def test_hard_crash_while_writing_keeps_previous_coffer(coffer, random_path):
     """The process dies (power loss like) in the middle of the write"""
     cls, fname, keys, content = coffer
-    before = open(fname, 'rb').read()
+    before = Path(fname).read_bytes()
     code = textwrap.dedent('''
         import os, sys
         from pycoffer.coffers.store import CofferStore
@@ -122,7 +123,7 @@ def test_hard_crash_while_writing_keeps_previous_coffer(coffer, random_path):
     ''')
     proc = subprocess.run([sys.executable, '-c', code, fname, keys['coffer_key'].hex(), random_path])
     assert proc.returncode == 7
-    assert open(fname, 'rb').read() == before
+    assert Path(fname).read_bytes() == before
     assert read_all(cls, fname, keys, random_path) == content
     # What a crash leaves is a partial encrypted file, never the coffer
     leftovers = [f for f in os.listdir(random_path) if f not in ('c.coffer', 'c.coffer.lock') and not f.startswith('.coff_')]
@@ -354,7 +355,7 @@ def test_garbage_in_tmp_dir_is_ignored(coffer, random_path):
     """Other files in tmp (even named like ours) don't disturb the coffer"""
     cls, fname, keys, content = coffer
     os.makedirs(os.path.join(random_path, '.coff_old'))
-    open(os.path.join(random_path, '.coff_old', 'stale'), 'w').write('stale')
+    Path(os.path.join(random_path, '.coff_old', 'stale')).write_text('stale')
     assert read_all(cls, fname, keys, random_path) == content
     assert os.path.exists(os.path.join(random_path, '.coff_old', 'stale'))
 
@@ -466,7 +467,7 @@ def test_stale_lock_file_of_a_dead_process(random_path):
 @pytest.mark.parametrize('seed', range(6))
 def test_fuzz_damaged_coffer(coffer, random_path, seed):
     cls, fname, keys, content = coffer
-    raw = open(fname, 'rb').read()
+    raw = Path(fname).read_bytes()
     rnd = random.Random(seed)
     target = os.path.join(random_path, 'fuzz.coffer')
     for _ in range(25):
@@ -571,6 +572,6 @@ def test_read_in_the_same_session_as_write(name, mode, random_path):
         assert ff.read('first') == b'first+more'
         ff.extractall(out)
         ff.extract('first', path=os.path.join(random_path, 'one'))
-    assert open(os.path.join(out, 'first'), 'rb').read() == b'first+more'
-    assert open(os.path.join(random_path, 'one', 'first'), 'rb').read() == b'first+more'
+    assert Path(os.path.join(out, 'first')).read_bytes() == b'first+more'
+    assert Path(os.path.join(random_path, 'one', 'first')).read_bytes() == b'first+more'
     assert read_all(cls, fname, keys)['first'] == b'first+more'

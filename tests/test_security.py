@@ -12,6 +12,7 @@ the marker then.
 """
 import io
 import os
+from pathlib import Path
 import stat
 import struct
 import glob
@@ -82,7 +83,7 @@ def opens_ok(cls, path, keys, tmp):
 def test_coffer_file_has_no_plaintext_nor_names(cls, random_path):
     fname = os.path.join(random_path, 'a.coffer')
     make_coffer(cls, fname)
-    raw = open(fname, 'rb').read()
+    raw = Path(fname).read_bytes()
     assert MARKER not in raw
     assert MARKER_NAME.encode() not in raw
     assert b'payroll' not in raw
@@ -95,7 +96,7 @@ def test_coffer_file_has_no_plaintext_nor_names(cls, random_path):
 def test_content_is_never_in_the_coffer_file(cls, random_path):
     fname = os.path.join(random_path, 'c.coffer')
     make_coffer(cls, fname)
-    assert MARKER not in open(fname, 'rb').read()
+    assert MARKER not in Path(fname).read_bytes()
 
 
 @pytest.mark.parametrize('cls', ENCRYPTED + CONTENT_ONLY)
@@ -107,7 +108,7 @@ def test_two_coffers_with_same_content_differ(cls, random_path):
         fname = os.path.join(random_path, 'r%s.coffer' % i)
         with cls(fname, mode='w', **keys) as ff:
             ff.write(MARKER * 8, MARKER_NAME)
-        raws.append(open(fname, 'rb').read())
+        raws.append(Path(fname).read_bytes())
     assert raws[0] != raws[1]
 
 
@@ -150,7 +151,7 @@ def test_backup_is_as_private_as_the_coffer(random_path):
     with CofferBank(fname, mode='a', backup='.bak', **keys) as ff:
         ff.write(b'x', 'x')
     assert perms(fname + '.bak') == 0o600
-    assert MARKER not in open(fname + '.bak', 'rb').read()
+    assert MARKER not in Path(fname + '.bak').read_bytes()
 
 
 # --------------------------------------------------------------------------
@@ -165,7 +166,7 @@ def victim(random_path):
     with CofferBank(fname, mode='w', **keys) as ff:
         for i in range(5):
             ff.write(os.urandom(150000), 'f%s' % i)
-    raw = open(fname, 'rb').read()
+    raw = Path(fname).read_bytes()
     original = opens_ok(CofferBank, fname, keys, random_path)
     assert isinstance(original, dict)
     return fname, keys, raw, original
@@ -238,7 +239,7 @@ def test_tamper_chunk_from_another_coffer(victim, random_path):
     with CofferBank(other, mode='w', **keys) as ff:
         for i in range(5):
             ff.write(os.urandom(150000), 'f%s' % i)
-    mine, theirs = chunks_of(raw), chunks_of(open(other, 'rb').read())
+    mine, theirs = chunks_of(raw), chunks_of(Path(other).read_bytes())
     mine[2] = theirs[2]
     res, _ = attack(victim, random_path, b''.join(mine))
     assert isinstance(res, Exception)
@@ -331,7 +332,7 @@ def test_invalid_key_is_refused_and_never_writes_in_clear(bad, random_path):
             ff.write(MARKER, 'a')
     assert clear_dirs(random_path) == []
     if os.path.exists(other):
-        assert MARKER not in open(other, 'rb').read()
+        assert MARKER not in Path(other).read_bytes()
 
 
 # --------------------------------------------------------------------------
@@ -425,7 +426,7 @@ def test_api_refuses_names_outside_the_coffer(random_path, name):
 def test_api_refuses_symlink_escape_inside_tmp(random_path):
     """A symlink put in the clear directory must not be followed outside"""
     secret = os.path.join(random_path, 'outside.txt')
-    open(secret, 'w').write('outside')
+    Path(secret).write_text('outside')
     fname = os.path.join(random_path, 'sl.coffer')
     with CofferNull(fname, mode='w', temp_dir=random_path) as ff:
         os.symlink(random_path, os.path.join(ff.dirpath, 'lnk'))
@@ -477,7 +478,7 @@ def test_tmp_files_are_encrypted_for_secure_coffers(cls, random_path):
         ff.add(__file__, arcname='copy.py')
         for path in glob.glob(os.path.join(ff.dirpath, '**', '*'), recursive=True):
             if os.path.isfile(path):
-                assert MARKER not in open(path, 'rb').read()
+                assert MARKER not in Path(path).read_bytes()
         # but the coffer reads them back
         assert ff.read('data.bin') == MARKER * 4
 
@@ -485,14 +486,14 @@ def test_tmp_files_are_encrypted_for_secure_coffers(cls, random_path):
 def test_read_does_not_modify_the_coffer(random_path):
     fname = os.path.join(random_path, 'ro.coffer')
     keys = make_coffer(CofferBank, fname)
-    before = open(fname, 'rb').read()
+    before = Path(fname).read_bytes()
     mtime = os.path.getmtime(fname)
     with CofferBank(fname, mode='r', **keys) as ff:
         ff.read(MARKER_NAME)
         ff.getmembers()
         with pytest.raises(Exception):
             ff.write(b'x', 'y')
-    assert open(fname, 'rb').read() == before
+    assert Path(fname).read_bytes() == before
     assert os.path.getmtime(fname) == mtime
 
 
@@ -587,7 +588,7 @@ def _crash_leaves_clear_data(random_path):
     subprocess.run([sys.executable, '-c', code], check=False)
     found = [p for p in glob.glob(os.path.join(random_path, '.coff_*', '**', '*'), recursive=True)
              if os.path.isfile(p)]
-    return any(MARKER in open(p, 'rb').read() for p in found)
+    return any(MARKER in Path(p).read_bytes() for p in found)
 
 
 @pytest.mark.xfail(strict=True, reason="S1: after a crash (kill -9, power loss) the clear files stay in tmp")
@@ -601,7 +602,7 @@ def test_gap_tmp_content_is_never_clear(cls, random_path):
     fname = os.path.join(random_path, 'clear.coffer')
     with cls(fname, mode='w', temp_dir=random_path, **cls.gen_params()) as ff:
         ff.write(MARKER * 4, 'data.bin')
-        content = open(os.path.join(ff.dirpath, 'data.bin'), 'rb').read()
+        content = Path(os.path.join(ff.dirpath, 'data.bin')).read_bytes()
     assert MARKER not in content
 
 
@@ -623,13 +624,13 @@ def _market_without_key_attack(random_path):
     with CofferMarket(fname, mode='w', **keys) as ff:
         ff.write(b'salary', 'salaries.txt')
         ff.write(b'other', 'other.txt')
-    tar = tarfile.open(fileobj=io.BytesIO(pyzstd.decompress(open(fname, 'rb').read())))
+    tar = tarfile.open(fileobj=io.BytesIO(pyzstd.decompress(Path(fname).read_bytes())))
     out = io.BytesIO()
     with tarfile.open(fileobj=out, mode='w') as new:
         for m in tar.getmembers():
             if m.name != 'salaries.txt':
                 new.addfile(m, tar.extractfile(m))
-    open(fname, 'wb').write(pyzstd.compress(out.getvalue()))
+    Path(fname).write_bytes(pyzstd.compress(out.getvalue()))
     res = opens_ok(CofferMarket, fname, keys, random_path)
     return not isinstance(res, Exception)
 
@@ -644,7 +645,7 @@ def test_gap_market_hides_names(random_path):
     fname = os.path.join(random_path, 'mn.coffer')
     make_coffer(CofferMarket, fname)
     import pyzstd
-    assert MARKER_NAME.encode() not in pyzstd.decompress(open(fname, 'rb').read())
+    assert MARKER_NAME.encode() not in pyzstd.decompress(Path(fname).read_bytes())
 
 
 @pytest.mark.xfail(strict=True, reason="S12: extracted (decrypted) files follow the umask, ie. 644")
@@ -683,7 +684,7 @@ def test_gap_file_names_are_not_logged(random_path, caplog):
     caplog.set_level(logging.DEBUG)
     fname = os.path.join(random_path, 'logn.coffer')
     src = os.path.join(random_path, 'src.txt')
-    open(src, 'w').write('x')
+    Path(src).write_text('x')
     with CofferStore(fname, mode='w', **CofferStore.gen_params()) as ff:
         ff.add(src, arcname=MARKER_NAME)
         ff.getmembers()
