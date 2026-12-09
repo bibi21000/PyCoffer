@@ -204,6 +204,16 @@ class Coffer():
         else:
             self._lockfile.release()
 
+    def _secure_kwargs(self, mode):
+        """The parameters of secure_open for this mode.
+
+        Compression options (ie CParameter) are only valid to write : recent
+        pyzstd refuses them when reading."""
+        params = dict(self.secure_params)
+        if 'r' in mode and '+' not in mode:
+            params.pop('level_or_option', None)
+        return params
+
     def _flock_release_safe(self):
         """Release the file lock (if held) and remove the lock file"""
         if self.lock_type == 'w' and self.mode == READ:
@@ -293,22 +303,65 @@ class Coffer():
         self.dirctime = self.dirmtime = time.time_ns()
         return self
 
-    def _write_store(self):
-        """Write the store in filename"""
-        self._check_can_write()
-        if self.backup is not None:
-            if os.path.isfile(self.filename + self.backup) is True:
-                os.remove(self.filename + self.backup)
-            if os.path.isfile(self.filename) is True:
-                shutil.move(self.filename, self.filename + self.backup)
-
-        with self.container_class(self.filename, mode='wb', fileobj=self.fileobj,
+    def _write_container(self, filename, fileobj):
+        """Write all the members in a new container"""
+        with self.container_class(filename, mode='wb', fileobj=fileobj,
             **self.container_params,
-            # ~ **self.kwargs
         ) as tff:
             for member in self.getmembers():
                 tff.add(member.path, arcname=member.name)
 
+    @staticmethod
+    def _fsync_path(path, directory=False):
+        """Flush a file (or a directory) to the disk"""
+        fd = os.open(path, os.O_RDONLY | (getattr(os, 'O_DIRECTORY', 0) if directory else 0))
+        try:
+            os.fsync(fd)
+        except OSError:  # pragma: no cover
+            # Some filesystems don't allow fsync on a directory
+            if directory is False:
+                raise
+        finally:
+            os.close(fd)
+
+    def _write_store(self):
+        """Write the store in filename.
+
+        The container is written in a new file (mode 600, same directory)
+        which replaces the coffer only when it is completely written and
+        flushed to the disk : a crash, a full disk or an exception while
+        writing never destroys the previous version of the coffer.
+        """
+        self._check_can_write()
+        if self.fileobj is not None:
+            # A file object can't be replaced : write in it
+            self._write_container(self.filename, self.fileobj)
+            self.dirctime = self.dirmtime = time.time_ns()
+            return
+
+        dirname = os.path.dirname(os.path.abspath(self.filename))
+        fd, tmpname = tempfile.mkstemp(dir=dirname, prefix='.%s.' % os.path.basename(self.filename), suffix='.tmp')
+        os.close(fd)
+        try:
+            self._write_container(tmpname, None)
+            self._fsync_path(tmpname)
+            if os.path.isfile(self.filename) is True:
+                # Same rights as the previous version
+                shutil.copymode(self.filename, tmpname)
+                if self.backup is not None:
+                    backup = self.filename + self.backup
+                    if os.path.isfile(backup) is True:
+                        os.remove(backup)
+                    try:
+                        os.link(self.filename, backup)
+                    except OSError:  # pragma: no cover
+                        shutil.copy2(self.filename, backup)
+            os.replace(tmpname, self.filename)
+        except BaseException:
+            if os.path.exists(tmpname):
+                os.remove(tmpname)
+            raise
+        self._fsync_path(dirname, directory=True)
         self.dirctime = self.dirmtime = time.time_ns()
 
     def getmembers(self):
@@ -363,7 +416,7 @@ class Coffer():
             try:
                 if finfo.subdir is not None:
                     os.makedirs(os.path.join(self.dirpath, finfo.subdir), exist_ok=True)
-                fffile = ffile = self.secure_open(finfo.path, mode=mode, encoding=encoding, **self.secure_params)
+                fffile = ffile = self.secure_open(finfo.path, mode=mode, encoding=encoding, **self._secure_kwargs(mode))
                 yield ffile
                 ffile.close()
                 ffile = None
@@ -421,7 +474,7 @@ class Coffer():
                 mtime = os.path.getmtime(fname)
                 atime = os.path.getatime(fname)
 
-                with _open(fname, 'rb') as ff, self.secure_open(finfo.path, mode='wb', **self.secure_params) as sf:
+                with _open(fname, 'rb') as ff, self.secure_open(finfo.path, mode='wb', **self._secure_kwargs('wb')) as sf:
                     sf.write(ff.read())
 
                 os.utime(finfo.path, (atime, mtime))
@@ -442,7 +495,7 @@ class Coffer():
                 if member.subdir is not None:
                     os.makedirs(os.path.join(path, member.subdir), exist_ok=True)
 
-                with self.secure_open(member.path, mode='rb', **self.secure_params) as fin, \
+                with self.secure_open(member.path, mode='rb', **self._secure_kwargs('rb')) as fin, \
                         _open(os.path.join(path, member.name), mode='wb') as fout:
                     fout.write(fin.read())
 
@@ -565,7 +618,7 @@ class Coffer():
         if arcinfo.subdir is not None:
             os.makedirs(os.path.join(self.dirpath, arcinfo.subdir), exist_ok=True)
 
-        with self.secure_open(arcinfo.path, mode='wb', **self.secure_params) as f:
+        with self.secure_open(arcinfo.path, mode='wb', **self._secure_kwargs('wb')) as f:
             self._imp_pickle.dump(data, f)
 
         self.dirmtime = time.time_ns()
@@ -583,7 +636,7 @@ class Coffer():
         """Load pickle from coffer"""
         if os.path.isfile(arcinfo.path) is False:
             return None
-        with self.secure_open(arcinfo.path, mode='rb', **self.secure_params) as f:
+        with self.secure_open(arcinfo.path, mode='rb', **self._secure_kwargs('rb')) as f:
             return self._imp_pickle.load(f)
 
     @contextmanager

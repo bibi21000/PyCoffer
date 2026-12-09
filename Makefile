@@ -15,29 +15,29 @@ clean:
 
 venv:
 	${PYTHON} -m venv venv
+	./venv/bin/pip install -e .
+	./venv/bin/pip install .[test]
+	./venv/bin/pip install .[cli]
+	./venv/bin/pip install .[fido]
+	./venv/bin/pip install .[build]
+	./venv/bin/pip install .[doc]
 	./venv/bin/pip install -e ../CofferFile
 	./venv/bin/pip install -e ../FernetFile
 	./venv/bin/pip install -e ../TinkFile
 	./venv/bin/pip install -e ../NaclFile
 	./venv/bin/pip install -e ../AesFile
-	./venv/bin/pip install -e .
-	./venv/bin/pip install -e .[test]
-	./venv/bin/pip install -e .[cli]
-	./venv/bin/pip install -e .[fido]
-	./venv/bin/pip install -e .[build]
-	./venv/bin/pip install -e .[doc]
 
 venv_nuitka:
 	python3 -m venv venv_nuitka
 	./venv_nuitka/bin/pip install --upgrade pip
+	./venv_nuitka/bin/pip install -e .
+	./venv_nuitka/bin/pip install -e .[cli]
+	./venv_nuitka/bin/pip install -e .[binaries]
 	./venv_nuitka/bin/pip install -e ../CofferFile
 	./venv_nuitka/bin/pip install -e ../FernetFile
 	./venv_nuitka/bin/pip install -e ../TinkFile
 	./venv_nuitka/bin/pip install -e ../AesFile
 	./venv_nuitka/bin/pip install -e ../NaclFile
-	./venv_nuitka/bin/pip install -e .
-	./venv_nuitka/bin/pip install -e .[cli]
-	./venv_nuitka/bin/pip install -e .[binaries]
 
 pycoffer_static.bin: venv_nuitka
 #~ 	./venv_nuitka/bin/nuitka --show-progress --remove-output --include-package=pycoffer --include-package=cofferfile --include-package=fernetfile --include-package=tinkfile --include-package=naclfile --onefile ./venv_nuitka/bin/pycoffer --output-dir=
