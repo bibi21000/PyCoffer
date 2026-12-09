@@ -1,12 +1,16 @@
-# -*- encoding: utf-8 -*-
 """Use FIDO keys as key store
 """
+from __future__ import annotations
+
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
+import base64
+from datetime import datetime
+
 from cofferfile.decorator import reify
 
-from . import AuthPlugin, CliInterface, AuthInterface, ConfigInterface
+from . import AuthInterface, AuthPlugin, CliInterface, ConfigInterface
 
 try:
     from fido2.client import UserInteraction
@@ -30,7 +34,7 @@ try:
 
 except ImportError:
 
-    class CliInteraction():
+    class CliInteraction:
         pass
 
 class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
@@ -155,11 +159,11 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         The client will be returned, with the CTAP2 Info, if available.
         """
         ret = {
-            'device': '%s'%device,
-            'product_name': '%s'%device.product_name,
-            'serial_number': '%s'%device.serial_number,
-            'usb_id': '%04x:%04x'%(device.descriptor.vid, device.descriptor.pid),
-            'path': '%s'%(device.descriptor.path),
+            'device': f'{device}',
+            'product_name': f'{device.product_name}',
+            'serial_number': f'{device.serial_number}',
+            'usb_id': f'{device.descriptor.vid:04x}:{device.descriptor.pid:04x}',
+            'path': f'{device.descriptor.path}',
 
         }
         ret['capabilities'] = {
@@ -210,8 +214,8 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
                     yield dev
 
     @classmethod
-    def register(cls, device, user_ident: str = None, user_name: str = 'pycoffer',
-        user_display_name: str = "PyCoffer keys", rp_id: str = None, rp_name: str = "PyCoffer",
+    def register(cls, device, user_ident: str | None = None, user_name: str = 'pycoffer',
+        user_display_name: str = "PyCoffer keys", rp_id: str | None = None, rp_name: str = "PyCoffer",
     ):
         """Register a key and return params as a tuple of dict"""
         private, cert = cls.generate_config(user_ident=user_ident, user_name=user_name,
@@ -277,13 +281,13 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         if isinstance(cred_id, list) is False:
             cred_id = [cred_id]
         try:
-            key1, key2 = cls.derive(cred_id=cred_id, rp_id=rp_id, salt1=salt)
-            return key1 != None
+            key1, _ = cls.derive(cred_id=cred_id, rp_id=rp_id, salt1=salt)
+            return key1 is not None
         except ValueError:
             return False
 
     @classmethod
-    def derive(cls, cred_id, rp_id: str, salt1: bytes, salt2: bytes=None):
+    def derive(cls, cred_id, rp_id: str, salt1: bytes, salt2: bytes | None = None):
         """Derive salts from a list of credentials"""
         if isinstance(cred_id, list) is False:
             cred_id = [cred_id]
@@ -304,7 +308,7 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         raise ValueError("Can't find valid credential")
 
     @classmethod
-    def derive_from_device(cls, device, cred_id: bytes, rp_id: str, salt1: bytes, salt2: bytes=None):
+    def derive_from_device(cls, device, cred_id: bytes, rp_id: str, salt1: bytes, salt2: bytes | None = None):
         """Derive salts from a credential"""
         # Prepare parameters for getAssertion
         challenge = cls._imp_secrets.token_bytes(32)
@@ -354,7 +358,7 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         print(client.info)
         # Check if credential management is supported
         if "credentialMgmtPreview" not in client.info.options and "credMgmt" not in client.info.options:
-            raise TypeError("Key does %s not allow credentialMgmt"%device)
+            raise TypeError(f"Key does {device} not allow credentialMgmt")
 
         client_pin = cls._imp_fido2_ctap2_pin.ClientPin(client._backend.ctap2)
         client_token = client_pin.get_pin_token(
@@ -369,29 +373,24 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
             client_token
         )
 
-        # ~ # Get all Relying Parties (RPs)
-        # ~ rp_list = cred_mgmt.enumerate_rps()
-
-        # ~ if len(rp_list) == 0:
-            # ~ print("No credential RPs found on this Key.")
-
-        # ~ print(f"\nFound {len(rp_list)} Relying Parties with credentials:")
-
+        result = cred_mgmt.RESULT
         hmac_creds_count = 0
         total_creds_count = 0
 
-        # Iterate through each RP
-        # ~ for rp_index, (_, rp_info) in cred_mgmt.enumerate_rps():
-        for rp in cred_mgmt.enumerate_rps():
-            print('rp', rp)
+        # Iterate through each RP : fido2 gives a dict indexed by RESULT.*
+        for rp_index, rp in enumerate(cred_mgmt.enumerate_rps()):
+            rp_info = rp[result.RP]
             rp_id = rp_info["id"]
             rp_name = rp_info.get("name", rp_id)
 
             print(f"\n{rp_index+1}. RP: {rp_name} ({rp_id})")
 
-            # Iterate through credentials
-            for cred_index, (cred_id, user_info, public_key, cred_info) in cred_mgmt.enumerate_creds(rp_id):
+            # Iterate through credentials : they are listed using the hash of the RP id
+            for cred_index, cred in enumerate(cred_mgmt.enumerate_creds(rp[result.RP_ID_HASH])):
                 total_creds_count += 1
+                cred_id = cred[result.CREDENTIAL_ID]["id"]
+                user_info = cred[result.USER]
+                cred_info = cred
 
                 # Extract user info
                 user_name = user_info.get("name", "Unknown")
@@ -443,14 +442,14 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
                         else:
                             print("      HMAC Test: Failed (no extension in response)")
 
-                    except Exception as e:
+                    except Exception as e:  # noqa: BLE001 : best effort test, keep listing the others
                         print(f"      HMAC Test: Failed ({str(e)[:50]}...)")
 
         print(f"\nSummary: Found {total_creds_count} total credentials, {hmac_creds_count} with HMAC_SECRET")
 
     @classmethod
-    def generate_config(cls, user_ident: str = None, user_name: str = 'pycoffer', user_display_name: str = "PyCoffer keys",
-        rp_id: str = None, rp_name: str = "PyCoffer", conf_orig = None
+    def generate_config(cls, user_ident: str | None = None, user_name: str = 'pycoffer', user_display_name: str = "PyCoffer keys",
+        rp_id: str | None = None, rp_name: str = "PyCoffer", conf_orig = None
     ):
         """Generate configs.
         if conf_orig is not None, certs data will be merged inside.

@@ -1,6 +1,6 @@
 # Security audit — pycoffer
 
-Scope: all of `pycoffer/` **except the fido module** (experimental, not audited, not modified).
+Scope: all of `pycoffer/` **except the fido module** (experimental, not security-audited; it only received lint and bug fixes).
 Method: code review, probes run against the real code (dependencies: cofferfile 1.0.1,
 aesfile 1.0.0, naclfile 1.0.1, pyzstd 0.20), then automated tests.
 Threat model: the attacker can read, copy and modify the coffer file and its backups
