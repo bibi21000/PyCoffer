@@ -1,9 +1,8 @@
-# -*- encoding: utf-8 -*-
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
-import sys
 import datetime
+import sys
 
 from cofferfile.decorator import reify
 
@@ -24,7 +23,7 @@ class classproperty:
         return self.fget(objtype)
 
 
-class PluginInfo():
+class PluginInfo:
     """Data used with plugin. Better to use class than free data"""
 
     def __init__(self, name=None, ctime=None, mtime=None):
@@ -44,14 +43,14 @@ class PluginInfo():
         return vars(self)
 
     def __repr__(self):
-        """"""
+        """A repr of the plugin information"""
         if hasattr(self, 'name'):
             s = self.name
         else:
             s = 'Unknown'
         return '<PluginInfo ' + repr(s) + ' ' + hex(id(self)) + '>'
 
-class Plugin():
+class Plugin:
     """The base class for plugins"""
     category = None
     desc = "Description"
@@ -79,9 +78,8 @@ class Plugin():
         for grp in grps:
             eps = cls._imp_metadata.entry_points(group=grp)
             for ep in eps:
-                if name is not None:
-                    if ep.name != name:
-                        continue
+                if name is not None and ep.name != name:
+                    continue
                 plugins.append(ep.load())
 
         return plugins
@@ -156,7 +154,7 @@ class FilePlugin(Plugin):
     def store_load(self, data):
         self._modified = False
 
-class CliInterface():
+class CliInterface:
     """The CLI plugin interfacce
     Used to collect plugins with cli
     """
@@ -165,13 +163,12 @@ class CliInterface():
         """Load the click interface"""
         raise NotImplementedError
 
-class AuthInterface():
+class AuthInterface:
     """The Auth plugin interfacce
     Used to collect plugins with auth
     """
-    pass
 
-class ConfigInterface():
+class ConfigInterface:
     """The CLI plugin interfacce
     Used to collect plugins with cli
     """

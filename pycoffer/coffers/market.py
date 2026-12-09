@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """MarketStore :
 
 - File encyption with Nacl
@@ -15,15 +14,19 @@ __email__ = 'bibi21000@gmail.com'
 
 import os
 
+from cofferfile.zstd import ZstdTarFile
 from naclfile import NaclCryptor
 from naclfile.zstd import open as nacl_open
 from pyzstd import CParameter
 
-from cofferfile.zstd import ZstdTarFile
 from pycoffer import Coffer
 
+
 class CofferMarket(Coffer):
-    """ """
+    """Container only compressed (zstd), the content of each file is encrypted with Nacl.
+
+    Names, sizes and dates of the files are not encrypted.
+    """
 
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=False, backup=None,
@@ -59,12 +62,12 @@ class CofferMarket(Coffer):
         You can give a "secured open" command to avoid that (in dev)
 
         Everytime data are written in archive, it is flushed to file : this means
-        that thar archive is compressed and crypted. You can change this with auto_flush.
+        that the archive is compressed and encrypted. You can change this with auto_flush.
         Data will be flushed only on close.
 
         This store is thread safe, this allows you to flush from a timer for example.
 
-        If you want to backup archive before flushing it, pass extention to this parameter.
+        If you want to backup archive before flushing it, pass the extension to this parameter.
         """
         if 'r' in mode:
             secure_params = {
@@ -105,7 +108,7 @@ class CofferMarket(Coffer):
         }
 
     def crypt_open(self, filename, mode='r', **kwargs):
-        """Return a crypting open function to encrypt esternal files for examples.
+        """Return an encrypting open function, to encrypt external files for example.
         Use keys of the coffer."""
         return nacl_open(filename, mode=mode, **self.secure_params, **kwargs)
 
@@ -142,7 +145,7 @@ def open(filename, mode="rb",
 
     """
     if "t" in mode:
-        raise ValueError("Invalid mode: %r" % (mode,))
+        raise ValueError(f"Invalid mode: {mode!r}")
 
     if isinstance(filename, (str, bytes, os.PathLike)):
         binary_file = CofferMarket(filename, mode=mode,

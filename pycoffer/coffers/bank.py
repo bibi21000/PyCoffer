@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """CofferBank : maximum security
 
 - Double encryption with Aes and Nacl
@@ -14,14 +13,16 @@ __email__ = 'bibi21000@gmail.com'
 
 import os
 
-from pycoffer import Coffer
-from naclfile import NaclCryptor
-from naclfile.zstd import open as zstd_open
 from aesfile import AesCryptor
 from aesfile.tar import TarFile as TarZstdCofferBank
+from naclfile import NaclCryptor
+from naclfile.zstd import open as zstd_open
+
+from pycoffer import Coffer
+
 
 class CofferBank(Coffer):
-    """ """
+    """Container encrypted with AES (aesfile), each file encrypted with Nacl (naclfile)."""
 
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=True, backup=None,
@@ -57,12 +58,12 @@ class CofferBank(Coffer):
         You can give a "secured open" command to avoid that (in dev)
 
         Everytime data are written in archive, it is flushed to file : this means
-        that thar archive is compressed and crypted. You can change this with auto_flush.
+        that the archive is compressed and encrypted. You can change this with auto_flush.
         Data will be flushed only on close.
 
         This store is thread safe, this allows you to flush from a timer for example.
 
-        If you want to backup archive before flushing it, pass extention to this parameter.
+        If you want to backup archive before flushing it, pass the extension to this parameter.
         """
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             auto_flush=auto_flush, backup=backup,
@@ -78,16 +79,16 @@ class CofferBank(Coffer):
     @classmethod
     def gen_params(cls):
         """Generate params for a new store : keys, ... as a dict"""
+        from Crypto.Random import get_random_bytes
         from nacl import utils
         from nacl.secret import SecretBox
-        from Crypto.Random import get_random_bytes
         return {
             "coffer_key": get_random_bytes(32),
             "secure_key": utils.random(SecretBox.KEY_SIZE),
         }
 
     def crypt_open(self, filename, mode='r', **kwargs):
-        """Return a crypting open function to encrypt esternal files for examples.
+        """Return an encrypting open function, to encrypt external files for example.
         Use keys of the coffer."""
         return zstd_open(filename, mode=mode, **self.secure_params, **kwargs)
 
@@ -125,7 +126,7 @@ def open(filename, mode="rb",
 
     """
     if "t" in mode:
-        raise ValueError("Invalid mode: %r" % (mode,))
+        raise ValueError(f"Invalid mode: {mode!r}")
 
     if isinstance(filename, (str, bytes, os.PathLike)):
         binary_file = CofferBank(filename, mode=mode,

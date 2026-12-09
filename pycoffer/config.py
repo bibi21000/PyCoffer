@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """Config lib
 
 """
@@ -7,16 +6,18 @@ __email__ = 'bibi21000@gmail.com'
 
 import os
 import sys
+
 # ~ import configparser
 
 if sys.version_info < (3, 10):  # pragma: no cover
-    from importlib_metadata import entry_points  # noqa
+    from importlib_metadata import entry_points
 else:
-    from importlib.metadata import entry_points  # noqa
+    from importlib.metadata import entry_points
 
 from cofferfile.decorator import reify
 
-class Config():
+
+class Config:
 
     def __init__(self, filename, chkmode=True):
         self.filename = filename
@@ -36,7 +37,7 @@ class Config():
         mode = oct(os.stat(self.filename).st_mode)[-3:]
         if mode != '600':
             if exc is True:
-                raise PermissionError('File %s must be user read/write only: 600 != %s !!!'%(self.filename, mode))
+                raise PermissionError(f'File {self.filename} must be user read/write only: 600 != {mode} !!!')
             else:
                 return False
         else:
@@ -77,10 +78,10 @@ class Config():
             section = 'DEFAULT'
 
         if section not in self.parser:
-            raise KeyError("Unknown coffer section %s" % (section,))
+            raise KeyError(f"Unknown coffer section {section}")
         name = ret['type'] = self.parser[section]['type']
         if name is None:
-            raise ValueError("coffer_type must be defined for %s" % (section,))
+            raise ValueError(f"coffer_type must be defined for {section}")
         if 'backup' in self.parser[section]:
             ret['backup'] = self.parser[section]['backup']
         else:
@@ -102,7 +103,7 @@ class Config():
                 # ~ ret['secure_key'] = None
         else:
             for k in self.parser[section]:
-                if k.startswith("%s_"%ret['auth']):
+                if k.startswith("{}_".format(ret['auth'])):
                     ret[k] = self.parser[section][k]
         if 'location' in self.parser[section]:
             if os.path.isdir(self.parser[section]['location']):
@@ -115,15 +116,15 @@ class Config():
             ret['location'] = '.' + section
         crpt = entry_points(group='cofferfile.coffer', name=name)
         if len(crpt) != 1:
-            raise IndexError("Problem loading %s : found %s matches"%(name, len(crpt)))
-        ret['class'] = tuple(crpt)[0].load()
+            raise IndexError(f"Problem loading {name} : found {len(crpt)} matches")
+        ret['class'] = next(iter(crpt)).load()
         return ret
 
     @classmethod
     def generate(self, coffer_name=None, type=None, location=None, auth='file', backup=None, filename=None):
         """Return a coffer configuration as a list of lines"""
         if coffer_name is None:
-            raise ValueError("Youd need to provide a coffer_name")
+            raise ValueError("You need to provide a coffer_name")
         # are we called from the class or from instance
         if hasattr(self, 'parser'):
             # From instance, we can use parser
@@ -141,11 +142,11 @@ class Config():
             if 'type' in defaults:
                 type = defaults['type']
             else:
-                raise ValueError("Youd need to provide a type")
+                raise ValueError("You need to provide a type")
         crpt = entry_points(group='cofferfile.coffer', name=type)
         if len(crpt) != 1:
-            raise IndexError("Problem loading %s : found %s matches"%(type, len(crpt)))
-        cls = tuple(crpt)[0].load()
+            raise IndexError(f"Problem loading {type} : found {len(crpt)} matches")
+        cls = next(iter(crpt)).load()
         ret = {coffer_name : {}}
         ret[coffer_name]['name'] = coffer_name
         ret[coffer_name]['type'] = type

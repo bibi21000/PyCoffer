@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """CofferStore : fast and small
 
 - Coffer encryption with Nacl
@@ -16,15 +15,17 @@ __email__ = 'bibi21000@gmail.com'
 
 import os
 
-from pyzstd import open as zstd_open, CParameter
-
-from pycoffer import Coffer
 from naclfile import NaclCryptor
 from naclfile.tar import TarFile as TarZstdNaclFile
 from naclfile.zstd import open as nacl_open
+from pyzstd import CParameter
+from pyzstd import open as zstd_open
+
+from pycoffer import Coffer
+
 
 class CofferStore(Coffer):
-    """ """
+    """Container encrypted with Nacl (naclfile), files only compressed in the temporary directory."""
 
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=False, backup=None,
@@ -60,12 +61,12 @@ class CofferStore(Coffer):
         You can give a "secured open" command to avoid that (in dev)
 
         Everytime data are written in archive, it is flushed to file : this means
-        that thar archive is compressed and crypted. You can change this with auto_flush.
+        that the archive is compressed and encrypted. You can change this with auto_flush.
         Data will be flushed only on close.
 
         This store is thread safe, this allows you to flush from a timer for example.
 
-        If you want to backup archive before flushing it, pass extention to this parameter.
+        If you want to backup archive before flushing it, pass the extension to this parameter.
         """
         if 'r' in mode:
             secure_params = {
@@ -97,7 +98,7 @@ class CofferStore(Coffer):
         }
 
     def crypt_open(self, filename, mode='r', **kwargs):
-        """Return a crypting open function to encrypt esternal files for examples.
+        """Return an encrypting open function, to encrypt external files for example.
         Use keys of the coffer."""
         return nacl_open(filename, mode=mode, **self.container_params, **kwargs)
 
@@ -134,7 +135,7 @@ def open(filename, mode="rb",
 
     """
     if "t" in mode:
-        raise ValueError("Invalid mode: %r" % (mode,))
+        raise ValueError(f"Invalid mode: {mode!r}")
 
     if isinstance(filename, (str, bytes, os.PathLike)):
         binary_file = CofferStore(filename, mode=mode,

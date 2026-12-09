@@ -1,22 +1,21 @@
-# -*- encoding: utf-8 -*-
 """A secure storage
 
 """
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
+import io
+import logging
 import os
-import time
+import shutil
 import tempfile
 import threading
-import logging
+import time
 from contextlib import contextmanager
-import shutil
-import io
-from filelock import FileLock
 
-from cofferfile import CHUNK_SIZE, READ, WRITE, APPEND, EXCLUSIVE, _open_cls
+from cofferfile import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE, _open_cls
 from cofferfile.decorator import reify
+from filelock import FileLock
 
 from .plugins import Plugin
 
@@ -24,8 +23,8 @@ _open = open
 
 log = logging.getLogger( __name__ )
 
-class CofferInfo():
-    """ """
+class CofferInfo:
+    """A member of a coffer : its name in the coffer and its path in the clear temporary directory."""
 
     def __init__(self, name, store_path=None):
         """A representation of the file in tmp"""
@@ -38,21 +37,21 @@ class CofferInfo():
         else:
             self.name = sname
         if self.name == '':
-            raise ValueError("Invalid name: %r" % (sname,))
+            raise ValueError(f"Invalid name: {sname!r}")
         if store_path is not None:
             # Never escape the (clear) directory of the coffer
             root = os.path.realpath(store_path)
             target = os.path.realpath(os.path.join(store_path, self.name))
             if os.path.commonpath([root, target]) != root or target == root:
-                raise ValueError("Invalid name (outside of coffer): %r" % (sname,))
+                raise ValueError(f"Invalid name (outside of coffer): {sname!r}")
         dirs = self.name.rsplit('/', 1)
         if len(dirs) > 1 :
-            self.subdir = '%s'%dirs[0]
+            self.subdir = f'{dirs[0]}'
             self.dirpath = os.path.join(self.store_path, self.subdir)
         else:
             self.subdir = None
             self.dirpath = self.store_path
-        self.path = os.path.join(self.store_path, '%s'%self.name)
+        self.path = os.path.join(self.store_path, f'{self.name}')
 
     @property
     def mtime(self):
@@ -76,13 +75,16 @@ class CofferInfo():
         return None
 
     def __repr__(self):
-        """ """
+        """A repr of the member (name only)"""
         s = repr(self.name)
         return '<CofferInfo ' + s[1:-1] + ' ' + hex(id(self)) + '>'
 
 
-class Coffer():
-    """
+class Coffer:
+    """A secure storage.
+
+    The files are extracted in a private temporary directory while the coffer
+    is open, and written back in the (encrypted) archive when it is closed.
     """
 
     filename = None
@@ -124,12 +126,12 @@ class Coffer():
         You can give a "secure_open" command (and secure_params) to avoid that.
 
         Everytime data are written in archive, it is flushed to file : this means
-        that thar archive is compressed and crypted. You can change this with auto_flush.
+        that the archive is compressed and encrypted. You can change this with auto_flush.
         Data will be flushed only on close.
 
         This store is thread safe, this allows you to flush from a timer for example.
 
-        If you want to backup archive before flushing it, pass extention to this parameter.
+        If you want to backup archive before flushing it, pass the extension to this parameter.
 
         The store is locked by a filelock with a default lock_timeout.
         By default, file is locked for read and and write access, that mean only one access.
@@ -138,11 +140,11 @@ class Coffer():
         No lock in read mode.
         """
         if container_class is None:
-            raise ValueError("Invalid container class: {!r}".format(container_class))
+            raise ValueError(f"Invalid container class: {container_class!r}")
         if container_params is None:
-            raise ValueError("Invalid container params: {!r}".format(container_params))
+            raise ValueError(f"Invalid container params: {container_params!r}")
         if mode is None or ('t' in mode or 'U' in mode):
-            raise ValueError("Invalid mode: {!r}".format(mode))
+            raise ValueError(f"Invalid mode: {mode!r}")
         if mode and 'b' not in mode:
             mode += 'b'
         if mode.startswith('r'):
@@ -154,7 +156,7 @@ class Coffer():
         elif mode.startswith('x'):
             self.mode = EXCLUSIVE
         else:
-            raise ValueError("Invalid mode: {!r}".format(mode))
+            raise ValueError(f"Invalid mode: {mode!r}")
         self.container_class = container_class
         self.container_params = container_params
         self.kwargs = kwargs
@@ -167,7 +169,7 @@ class Coffer():
             self.filename = filename
             self.fileobj = None
         if self.filename is None:
-            raise ValueError("Invalid filename: {!r}".format(filename))
+            raise ValueError(f"Invalid filename: {filename!r}")
         self.backup = backup
         self.auto_flush = auto_flush
         self._lockfile = FileLock(self.filename + '.lock', timeout=self.lock_timeout)
@@ -262,7 +264,7 @@ class Coffer():
         self.close()
 
     def crypt_open(self, filename, mode='r', **kwargs):
-        """Return a crypting open function to encrypt esternal files for examples.
+        """Return an encrypting open function, to encrypt external files for example.
         Use keys of the coffer."""
         raise NotImplementedError
 
@@ -271,10 +273,10 @@ class Coffer():
         file_exists = os.path.isfile(self.filename)
         if file_exists:
             if self.mode == EXCLUSIVE:
-                raise FileExistsError('File already exists %s' % self.filename)
+                raise FileExistsError(f'File already exists {self.filename}')
         else:
             if self.mode == READ:
-                raise FileNotFoundError('File not found %s' % self.filename)
+                raise FileNotFoundError(f'File not found {self.filename}')
         if self.dirpath is not None:
             raise io.UnsupportedOperation("Coffer already open")
         dirpath = None
@@ -340,7 +342,7 @@ class Coffer():
             return
 
         dirname = os.path.dirname(os.path.abspath(self.filename))
-        fd, tmpname = tempfile.mkstemp(dir=dirname, prefix='.%s.' % os.path.basename(self.filename), suffix='.tmp')
+        fd, tmpname = tempfile.mkstemp(dir=dirname, prefix=f'.{os.path.basename(self.filename)}.', suffix='.tmp')
         os.close(fd)
         try:
             self._write_container(tmpname, None)
@@ -463,7 +465,7 @@ class Coffer():
                 file_exists = os.path.isfile(finfo.path)
 
                 if file_exists is True and replace is False:
-                    raise FileExistsError('File already exists %s' % self.filename)
+                    raise FileExistsError(f'File already exists {self.filename}')
 
                 if file_exists is True:
                     self.delete_raw(arcinfo=finfo)
@@ -644,7 +646,7 @@ class Coffer():
         """Return a plugin"""
         plgcls = Plugin.collect(name=name, group=group)
         if len(plgcls) != 1:
-            raise IndexError("Problem loading %s : found %s matches"%(name, len(plgcls)))
+            raise IndexError(f"Problem loading {name} : found {len(plgcls)} matches")
         plg = plgcls[0]()
 
         if plg.category == 'coffer':
@@ -653,9 +655,8 @@ class Coffer():
 
             yield plg
 
-            if plg.modified is True:
-                if self.auto_flush is True:
-                    self._flush()
+            if plg.modified is True and self.auto_flush is True:
+                self._flush()
 
         elif plg.category == 'file':
             with self._lock:

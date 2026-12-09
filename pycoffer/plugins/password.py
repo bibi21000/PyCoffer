@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """Store passswords in coffer
 
 """
@@ -10,7 +9,7 @@ import datetime
 
 from cofferfile.decorator import reify
 
-from . import FilePlugin, PluginInfo, CliInterface, classproperty
+from . import CliInterface, FilePlugin, PluginInfo, classproperty
 
 
 class PasswordInfoPublic(PluginInfo):
@@ -81,7 +80,7 @@ class Password(FilePlugin, CliInterface):
     def getmembers(self):
         """List public data about passwords in coffer"""
         ret = []
-        for k in self.store.keys():
+        for k in self.store:
             ret.append(PasswordInfoPublic(**self.store[k].to_dict()))
         return ret
 
@@ -90,7 +89,7 @@ class Password(FilePlugin, CliInterface):
         if isinstance(datainfo, PasswordInfo) is False:
             raise ValueError("Need a PasswordInfo")
         if replace is False and (datainfo.owner, datainfo.name) in self.store:
-            raise IndexError("Data already exist %s,%s"%(datainfo.owner, datainfo.name))
+            raise IndexError(f"Data already exist {datainfo.owner},{datainfo.name}")
         self.store[datainfo.owner, datainfo.name] = datainfo
         self._modified = True
 
@@ -115,15 +114,15 @@ class Password(FilePlugin, CliInterface):
             for row in csv_reader:
                 if line_count == 0:
                     if row[0].upper() != 'NAME':
-                        raise ValueError('Wanted column %s but found %s' % ("name", row[0]))
+                        raise ValueError('Wanted column {} but found {}'.format("name", row[0]))
                     if row[1].upper() != 'URL':
-                        raise ValueError('Wanted column %s but found %s' % ("url", row[1]))
+                        raise ValueError('Wanted column {} but found {}'.format("url", row[1]))
                     if row[2].upper() != 'USERNAME':
-                        raise ValueError('Wanted column %s but found %s' % ("username", row[2]))
+                        raise ValueError('Wanted column {} but found {}'.format("username", row[2]))
                     if row[3].upper() != 'PASSWORD':
-                        raise ValueError('Wanted column %s but found %s' % ("password", row[3]))
+                        raise ValueError('Wanted column {} but found {}'.format("password", row[3]))
                     if row[4].upper() != 'NOTE':
-                        raise ValueError('Wanted column %s but found %s' % ("note", row[4]))
+                        raise ValueError('Wanted column {} but found {}'.format("note", row[4]))
                     line_count += 1
                 else:
                     pinfo = PasswordInfo(name=row[0], username=row[2],

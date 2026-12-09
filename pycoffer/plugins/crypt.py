@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """Encrypt/Decrypt external files using keys of coffer
 """
 
@@ -7,7 +6,8 @@ __email__ = 'bibi21000@gmail.com'
 
 from cofferfile.decorator import reify
 
-from . import OtherPlugin, CliInterface
+from . import CliInterface, OtherPlugin
+
 
 class Crypt(OtherPlugin, CliInterface):
     desc = "Encrypt/decrypt external files with key's coffer"

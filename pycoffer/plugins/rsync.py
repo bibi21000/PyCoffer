@@ -1,18 +1,17 @@
-# -*- encoding: utf-8 -*-
 """Synchronise files
 """
 
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
+import logging
 import os
 import time
-import logging
 
 from cofferfile.decorator import reify
 
 from .. import CofferInfo
-from . import CofferPlugin, CliInterface
+from . import CliInterface, CofferPlugin
 
 log = logging.getLogger( __name__ )
 
@@ -63,11 +62,11 @@ class Rsync(CofferPlugin, CliInterface):
             if file_exists is True:
                 if os.path.getmtime(fname) <= finfo.mtime:
                     if dry is True:
-                        dry_ret.append("pass %s"%finfo.name)
+                        dry_ret.append(f"pass {finfo.name}")
                     continue
                 else:
                     if dry is True:
-                        dry_ret.append("found %s"%finfo.name)
+                        dry_ret.append(f"found {finfo.name}")
                     else:
                         self.coffer_file.delete_raw(arcinfo=finfo)
 
@@ -85,7 +84,7 @@ class Rsync(CofferPlugin, CliInterface):
 
                 self._modified = True
 
-            dry_ret.append("update %s"%finfo.name)
+            dry_ret.append(f"update {finfo.name}")
 
         if self._modified is True:
             self.coffer_file.dirmtime = time.time_ns()

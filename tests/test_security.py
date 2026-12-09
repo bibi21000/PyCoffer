@@ -6,7 +6,7 @@ modified by an attacker who does NOT have the keys; a coffer received from
 someone else can be hostile; the machine is shared (other users, logs, tmp).
 
 Tests marked ``xfail(strict=True)`` describe a protection which is *not*
-implemented yet (see the audit report, items S1... ). They fail on purpose
+implemented yet (see SECURITY_AUDIT.md, items S1...). They fail on purpose
 today and will turn the suite red when the protection is added : just remove
 the marker then.
 """

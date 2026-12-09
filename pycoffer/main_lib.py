@@ -1,14 +1,15 @@
-# -*- encoding: utf-8 -*-
-""" pyfernet main script.
+"""PyCoffer main script.
 
 """
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import os
+
 import click
 
 from .config import Config
+
 
 def open_coffer(conf, store, mode):
     from .config import Config
@@ -35,6 +36,6 @@ defaults = Config.Defaults(defconffile)
 opt_coffer = click.option('-f', "--coffer",
     help='The coffer name.',
     show_default=True,
-    default=defaults['coffer'] if 'coffer' in defaults else None
+    default=defaults.get('coffer')
 )
 

@@ -1,4 +1,3 @@
-# -*- encoding: utf-8 -*-
 """NullStore :
 
 - No encyption at all !!! for testing only
@@ -10,14 +9,16 @@
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
-import os
 import builtins
+import os
 
 from cofferfile.zstd import ZstdTarFile
+
 from pycoffer import Coffer
 
+
 class CofferNull(Coffer):
-    """ """
+    """A coffer without any encryption (compression only) : for tests, never for secrets."""
 
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=False, backup=None, **kwargs):
@@ -47,12 +48,12 @@ class CofferNull(Coffer):
         chunk_size is 64KB.
 
         Everytime data are written in archive, it is flushed to file : this means
-        that thar archive is compressed and crypted. You can change this with auto_flush.
+        that the archive is compressed and encrypted. You can change this with auto_flush.
         Data will be flushed only on close.
 
         This store is thread safe, this allows you to flush from a timer for example.
 
-        If you want to backup archive before flushing it, pass extention to this parameter.
+        If you want to backup archive before flushing it, pass the extension to this parameter.
         """
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             auto_flush=auto_flush, backup=backup,
@@ -65,7 +66,7 @@ class CofferNull(Coffer):
         return '<CofferNull ' + s[1:-1] + ' ' + hex(id(self)) + '>'
 
     def crypt_open(self, filename, mode='r', **kwargs):
-        """Return a crypting open function to encrypt esternal files for examples.
+        """Return an encrypting open function, to encrypt external files for example.
         Use keys of the coffer."""
         return builtins.open(filename, mode=mode, **kwargs)
 
@@ -87,7 +88,7 @@ def open(filename, mode="rb",
 
     """
     if "t" in mode:
-        raise ValueError("Invalid mode: %r" % (mode,))
+        raise ValueError(f"Invalid mode: {mode!r}")
 
     if isinstance(filename, (str, bytes, os.PathLike)):
         binary_file = CofferNull(filename, mode=mode, **kwargs)

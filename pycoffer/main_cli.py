@@ -1,13 +1,17 @@
-# -*- encoding: utf-8 -*-
-""" pyfernet main script.
+"""PyCoffer main script.
 
 """
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
+import logging
+
 import click
 
 from . import main_lib
+
+log = logging.getLogger(__name__)
+
 
 @click.group()
 @click.version_option()
@@ -20,18 +24,20 @@ def cli():
     help='The coffer name.',
     show_default=True, required=True)
 @click.option("--type", help='Type of coffer to use.',
-    default=main_lib.defaults['type'] if 'type' in main_lib.defaults else 'bank',
+    default=main_lib.defaults.get('type', 'bank'),
     show_default=True)
 @click.option("--location", help='Location of the store.',
-    default=main_lib.defaults['location'] if 'location' in main_lib.defaults else None,
+    default=main_lib.defaults.get('location'),
     show_default=True)
 @click.option("--backup", help='Backup extension for files. None to disable.',
-    default=main_lib.defaults['backup'] if 'backup' in main_lib.defaults else None,
+    default=main_lib.defaults.get('backup'),
     show_default=True)
 def generate(coffer, type, location, backup):
     import os
-    from .config import Config
+
     import yaml
+
+    from .config import Config
     if location is None:
         location = os.getcwd()
     print(yaml.dump(Config.generate(coffer, type=type, location=location, backup=backup)))
@@ -87,16 +93,17 @@ def check():
 
 @check.command(help='Print system informations.')
 def system():
-    from .plugins import Plugin
     import platform
     from importlib import metadata
-    print('Version : %s' % metadata.version('pycoffer'))
+
+    from .plugins import Plugin
+    print('Version : {}'.format(metadata.version('pycoffer')))
     cryptors = [c.__name__ for c in Plugin.collect(group='cofferfile.cryptor')]
-    print('Cryptors : %s' % cryptors)
+    print(f'Cryptors : {cryptors}')
     coffers = [c.__name__ for c in Plugin.collect(group='cofferfile.coffer')]
-    print('Coffers : %s' % coffers)
+    print(f'Coffers : {coffers}')
     plugins = [c.__name__ for c in Plugin.collect(group='cofferfile.plugin')]
-    print('Plugins : %s' % plugins)
+    print(f'Plugins : {plugins}')
     print(f'Python : {platform.python_version()} ({platform.python_implementation()})')
     print(f'Architecture : {platform.system()} ({platform.release()}) / {platform.machine()}')
     print(f'System : {platform.version()}')
@@ -105,15 +112,15 @@ def system():
             os = f.read().split('\n')[0]
         print(f'Os : {os}')
     except Exception:
-        pass
+        log.debug('Information not available', exc_info=True)
     try:
         print(f'Specific : {platform.libc_ver()}')
     except Exception:
-        pass
+        log.debug('Information not available', exc_info=True)
     try:
         import subprocess
-        ret = subprocess.run(["ldd", 'pycoffer_static.bin'], capture_output=True, text=True)
+        ret = subprocess.run(["ldd", 'pycoffer_static.bin'], capture_output=True, text=True, check=False)
         ret = [r.strip() for r in ret.stdout.split('\n') if r.strip() != '']
         print(f'Ldd : {ret}')
     except Exception:
-        pass
+        log.debug('Information not available', exc_info=True)
