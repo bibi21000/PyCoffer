@@ -8,6 +8,22 @@ import datetime
 from cofferfile.decorator import reify
 
 
+class classproperty:
+    """A read-only property available on the class and on its instances.
+
+    ``@classmethod`` chained with ``@property`` is not supported anymore
+    since Python 3.13."""
+
+    def __init__(self, fget):
+        self.fget = fget
+        self.__doc__ = fget.__doc__
+
+    def __get__(self, inst, objtype=None):
+        if objtype is None:
+            objtype = type(inst)
+        return self.fget(objtype)
+
+
 class PluginInfo():
     """Data used with plugin. Better to use class than free data"""
 
@@ -40,12 +56,11 @@ class Plugin():
     category = None
     desc = "Description"
 
-    @classmethod
     @reify
     def _imp_metadata(cls):
         """Lazy loader for metadata"""
         import importlib
-        if sys.version_info < (3, 10):
+        if sys.version_info < (3, 10):  # pragma: no cover
             return importlib.import_module('importlib_metadata')
         else:
             return importlib.import_module('importlib.metadata')
@@ -76,8 +91,7 @@ class Plugin():
         """Collect plugins with cli interface"""
         return [ plg for plg in cls.collect(group=group) if issubclass(plg, CliInterface)]
 
-    @classmethod
-    @property
+    @classproperty
     def Info(cls):
         """Factory for Info data"""
         return PluginInfo

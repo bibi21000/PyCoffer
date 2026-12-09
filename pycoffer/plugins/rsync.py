@@ -19,7 +19,6 @@ log = logging.getLogger( __name__ )
 class Rsync(CofferPlugin, CliInterface):
     desc = "Rsync"
 
-    @classmethod
     @reify
     def _imp_lib_cli(cls):
         """Lazy loader for lib cli"""
@@ -37,22 +36,15 @@ class Rsync(CofferPlugin, CliInterface):
         dry_ret = []
         if os.path.isdir(source):
             if target is None:
-                target = os.path.basename(source)
-                # ~ if len(dirnames) > 1:
-                    # ~ target = dirnames[-1]
-                # ~ else:
-                    # ~ target = ''
-            len_root = len(source.split('/'))
+                target = os.path.basename(os.path.normpath(source))
             for root, dirs, files in os.walk(source):
+                rel = os.path.relpath(root, source)
                 for fname in files:
-                    # ~ if root != source:
-                        # ~ continue
-                    sdir = root.split('/')[len_root:]
-                    ssdir = ''
-                    if len(sdir) > 0:
-                        ssdir = '/'.join(sdir)
-                    aname = os.path.join( target, ssdir, fname )
-                    sname = os.path.join( source, ssdir, fname )
+                    if rel == '.':
+                        aname = os.path.join(target, fname)
+                    else:
+                        aname = os.path.join(target, rel, fname)
+                    sname = os.path.join(root, fname)
                     infos.append((sname, CofferInfo(aname, store_path=self.coffer_file.dirpath)))
         else:
             if target is None:

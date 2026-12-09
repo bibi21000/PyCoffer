@@ -15,7 +15,9 @@ __email__ = 'bibi21000@gmail.com'
 import os
 
 from pycoffer import Coffer
+from naclfile import NaclCryptor
 from naclfile.zstd import open as zstd_open
+from aesfile import AesCryptor
 from aesfile.tar import TarFile as TarZstdCofferBank
 
 class CofferBank(Coffer):
@@ -80,7 +82,7 @@ class CofferBank(Coffer):
         from nacl.secret import SecretBox
         from Crypto.Random import get_random_bytes
         return {
-            "coffer_key": get_random_bytes(16),
+            "coffer_key": get_random_bytes(32),
             "secure_key": utils.random(SecretBox.KEY_SIZE),
         }
 
@@ -88,6 +90,20 @@ class CofferBank(Coffer):
         """Return a crypting open function to encrypt esternal files for examples.
         Use keys of the coffer."""
         return zstd_open(filename, mode=mode, **self.secure_params, **kwargs)
+
+    @classmethod
+    def derive(cls, config):
+        """Derive a config.
+
+        The key depends on the KDF profile of the cryptor (aesfile, naclfile),
+        which is not stored in the encrypted files. Put 'coffer_kdf_profile'
+        and/or 'secure_kdf_profile' in the config to pin it (otherwise the
+        default profile of the installed library is used)."""
+        _, config['coffer_key'] = AesCryptor.derive(config['coffer_hmac'], salt=config['coffer_salt'],
+            profile=config.get('coffer_kdf_profile'))
+        _, config['secure_key'] = NaclCryptor.derive(config['secure_hmac'], salt=config['secure_salt'],
+            profile=config.get('secure_kdf_profile'))
+        return config
 
 
 def open(filename, mode="rb",

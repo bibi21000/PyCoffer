@@ -10,7 +10,7 @@ import datetime
 
 from cofferfile.decorator import reify
 
-from . import FilePlugin, PluginInfo, CliInterface
+from . import FilePlugin, PluginInfo, CliInterface, classproperty
 
 
 class PasswordInfoPublic(PluginInfo):
@@ -45,7 +45,6 @@ class Password(FilePlugin, CliInterface):
         self.store = {
         }
 
-    @classmethod
     @reify
     def _imp_lib_cli(cls):
         """Lazy loader for lib cli"""
@@ -57,15 +56,13 @@ class Password(FilePlugin, CliInterface):
         """Lazy loader for click"""
         return cls._imp_lib_cli.cli
 
-    @classmethod
     @reify
     def _imp_lib_csv(cls):
         """Lazy loader for lib csv"""
         import importlib
         return importlib.import_module('csv')
 
-    @classmethod
-    @property
+    @classproperty
     def Info(cls):
         """Factory for Info"""
         return PasswordInfo

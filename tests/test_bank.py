@@ -53,6 +53,11 @@ def test_zstd_extract(random_path, random_name, buff_size, file_size):
             datar = ff.read()
     beg = 0
     datau = b''
+    # Authenticated inner header of each chunk (format version 1) :
+    # version, stream id, chunk counter, flags (1 = end of stream)
+    inner = struct.Struct('<B16sQB')
+    counter = 0
+    final = False
     while True:
         size_meta = datar[beg:beg + META_SIZE]
         size_struct = datar[beg:beg + META_CHUNK]
@@ -66,7 +71,15 @@ def test_zstd_extract(random_path, random_name, buff_size, file_size):
         nonce = chunk[16:31]
         ciphertext = chunk[31:]
         cipher = AES.new(key, AES.MODE_OCB, nonce=nonce)
-        datau += cipher.decrypt_and_verify(ciphertext, tag)
+        plain = cipher.decrypt_and_verify(ciphertext, tag)
+        assert not final, "no chunk after the end-of-stream chunk"
+        version, _, number, flags = inner.unpack_from(plain)
+        assert version == cofferfile.CURRENT_FORMAT_VERSION
+        assert number == counter
+        counter += 1
+        final = bool(flags & 1)
+        datau += plain[inner.size:]
+    assert final, "the stream must end with the end-of-stream chunk"
 
     # Now we have compressed data
     dataf2 = os.path.join(random_path, 'test%s.zstd'%random_name)

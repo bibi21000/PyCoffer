@@ -31,10 +31,20 @@ class CofferInfo():
         """A representation of the file in tmp"""
         self.store_path = store_path
         sname = str(name)
+        if sname == '':
+            raise ValueError("Invalid name: empty")
         if sname[0] == '/':
             self.name = sname[1:]
         else:
             self.name = sname
+        if self.name == '':
+            raise ValueError("Invalid name: %r" % (sname,))
+        if store_path is not None:
+            # Never escape the (clear) directory of the coffer
+            root = os.path.realpath(store_path)
+            target = os.path.realpath(os.path.join(store_path, self.name))
+            if os.path.commonpath([root, target]) != root or target == root:
+                raise ValueError("Invalid name (outside of coffer): %r" % (sname,))
         dirs = self.name.rsplit('/', 1)
         if len(dirs) > 1 :
             self.subdir = '%s'%dirs[0]
@@ -194,6 +204,21 @@ class Coffer():
         else:
             self._lockfile.release()
 
+    def _flock_release_safe(self):
+        """Release the file lock (if held) and remove the lock file"""
+        if self.lock_type == 'w' and self.mode == READ:
+            # No lock taken : the lock file belongs to someone else
+            return
+        try:
+            self._flock_release()
+        except Exception:  # pragma: no cover
+            log.debug("Can't release lock", exc_info=True)
+        if os.path.isfile(self._lockfile.lock_file) is True:
+            try:
+                os.remove(self._lockfile.lock_file)
+            except OSError:  # pragma: no cover
+                pass
+
     @classmethod
     def gen_params(cls):
         """Generate params for a new store : keys, ... as a dict"""
@@ -240,14 +265,31 @@ class Coffer():
         else:
             if self.mode == READ:
                 raise FileNotFoundError('File not found %s' % self.filename)
-        self.dirpath = tempfile.mkdtemp(prefix=".coff_", dir=self.temp_dir)
-        self._flock_acquire()
-        if file_exists and self.mode != WRITE:
-            with self.container_class(self.filename, mode='rb', fileobj=self.fileobj,
-                **self.container_params,
-                # ~ **self.kwargs
-            ) as tff:
-                tff.extractall(self.dirpath, filter='data')
+        if self.dirpath is not None:
+            raise io.UnsupportedOperation("Coffer already open")
+        dirpath = None
+        acquired = False
+        try:
+            self._flock_acquire()
+            acquired = True
+            dirpath = tempfile.mkdtemp(prefix=".coff_", dir=self.temp_dir)
+            if file_exists and self.mode != WRITE:
+                # The containers of cofferfile/aesfile/naclfile/... use the
+                # safe 'data' extraction filter by default
+                with self.container_class(self.filename, mode='rb', fileobj=self.fileobj,
+                    **self.container_params,
+                ) as tff:
+                    tff.extractall(dirpath)
+        except BaseException:
+            # Wrong key, corrupted file, lock timeout, ... : don't leave
+            # clear data in tmp nor a lock behind us
+            if dirpath is not None:
+                shutil.rmtree(dirpath, ignore_errors=True)
+            if acquired:
+                # Never touch the lock of someone else (timeout)
+                self._flock_release_safe()
+            raise
+        self.dirpath = dirpath
         self.dirctime = self.dirmtime = time.time_ns()
         return self
 
@@ -282,16 +324,21 @@ class Coffer():
 
     def close(self):
         """Close the store. If file is open for writing, the store is rewriting"""
-        if self.writable:
-            with self._lock:
-                self._write_store()
-        shutil.rmtree(self.dirpath)
-        self.dirpath = None
-        self.dirctime = None
-        self.dirmtime = None
-        self._flock_release()
-        if os.path.isfile(self._lockfile.lock_file) is True:
-            os.remove(self._lockfile.lock_file)
+        if self.dirpath is None:
+            # Already closed : like files, close is idempotent
+            return
+        try:
+            if self.writable:
+                with self._lock:
+                    self._write_store()
+        finally:
+            # Whatever happens (ie a full disk when writing), the clear
+            # directory is removed and the lock released
+            shutil.rmtree(self.dirpath, ignore_errors=True)
+            self.dirpath = None
+            self.dirctime = None
+            self.dirmtime = None
+            self._flock_release_safe()
 
     def flush(self, force=True):
         """Flush data to store if needed. Unless force is True """
@@ -338,22 +385,15 @@ class Coffer():
             infos = []
             if os.path.isdir(filename):
                 if arcname is None:
-                    arcname = os.path.basename(filename)
-                    # ~ if len(dirnames) > 1:
-                        # ~ arcname = dirnames[-1]
-                    # ~ else:
-                        # ~ arcname = ''
-                len_root = len(filename.split('/'))
+                    arcname = os.path.basename(os.path.normpath(filename))
                 for root, dirs, files in os.walk(filename):
+                    rel = os.path.relpath(root, filename)
                     for fname in files:
-                        # ~ if root != filename:
-                            # ~ continue
-                        sdir = root.split('/')[len_root:]
-                        ssdir = ''
-                        if len(sdir) > 0:
-                            ssdir = '/'.join(sdir)
-                        aname = os.path.join( arcname, ssdir, fname )
-                        sname = os.path.join( filename, ssdir, fname )
+                        if rel == '.':
+                            aname = os.path.join(arcname, fname)
+                        else:
+                            aname = os.path.join(arcname, rel, fname)
+                        sname = os.path.join(root, fname)
                         infos.append((sname, CofferInfo(aname, store_path=self.dirpath)))
             else:
                 if arcname is None:
@@ -589,6 +629,10 @@ class Coffer():
 
                 yield plg
 
+    @classmethod
+    def derive(cls, config):
+        """Derive a config"""
+        raise NotImplementedError()
 
 def open(filename, mode="rb", secret_key=None,
         chunk_size=CHUNK_SIZE,

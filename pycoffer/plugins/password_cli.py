@@ -73,7 +73,7 @@ def show(conf, coffer, name, owner):
         with ff.plugin('password') as plg:
             print('Owner', "Name", "Username", "Url", "Password")
             pwd = plg.get((owner,name))
-            print(pwd.owner, pwd.name, pwd.username, pwd.url, pwd.password)
+            print(pwd.owner, pwd.name, pwd.username, pwd.url, pwd.password) # noqa
 
 @password.command(help='Copy password in coffer to clipboard.')
 @main_lib.opt_configuration

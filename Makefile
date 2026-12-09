@@ -15,30 +15,32 @@ clean:
 
 venv:
 	${PYTHON} -m venv venv
+	./venv/bin/pip install -e ../CofferFile
+	./venv/bin/pip install -e ../FernetFile
+	./venv/bin/pip install -e ../TinkFile
+	./venv/bin/pip install -e ../NaclFile
+	./venv/bin/pip install -e ../AesFile
 	./venv/bin/pip install -e .
-	./venv/bin/pip install .[test]
-	./venv/bin/pip install .[cli]
-	./venv/bin/pip install .[fido]
-	./venv/bin/pip install .[build]
-	./venv/bin/pip install .[doc]
-	./venv/bin/pip install ../FernetFile -e .
-	./venv/bin/pip install ../NaclFile -e .
-	./venv/bin/pip install ../AesFile -e .
-	./venv/bin/pip install ../CofferFile -e .
+	./venv/bin/pip install -e .[test]
+	./venv/bin/pip install -e .[cli]
+	./venv/bin/pip install -e .[fido]
+	./venv/bin/pip install -e .[build]
+	./venv/bin/pip install -e .[doc]
 
 venv_nuitka:
 	python3 -m venv venv_nuitka
 	./venv_nuitka/bin/pip install --upgrade pip
+	./venv_nuitka/bin/pip install -e ../CofferFile
+	./venv_nuitka/bin/pip install -e ../FernetFile
+	./venv_nuitka/bin/pip install -e ../TinkFile
+	./venv_nuitka/bin/pip install -e ../AesFile
+	./venv_nuitka/bin/pip install -e ../NaclFile
 	./venv_nuitka/bin/pip install -e .
 	./venv_nuitka/bin/pip install -e .[cli]
 	./venv_nuitka/bin/pip install -e .[binaries]
-	./venv_nuitka/bin/pip install -e ../FernetFile
-	./venv_nuitka/bin/pip install -e ../AeslFile
-	./venv_nuitka/bin/pip install -e ../NaclFile
-	./venv_nuitka/bin/pip install -e ../CofferFile
 
 pycoffer_static.bin: venv_nuitka
-#~ 	./venv_nuitka/bin/nuitka --show-progress --remove-output --include-package=pycoffer --include-package=cofferfile --include-package=fernetfile --include-package=naclfile --onefile ./venv_nuitka/bin/pycoffer --output-dir=
+#~ 	./venv_nuitka/bin/nuitka --show-progress --remove-output --include-package=pycoffer --include-package=cofferfile --include-package=fernetfile --include-package=tinkfile --include-package=naclfile --onefile ./venv_nuitka/bin/pycoffer --output-dir=
 	./venv_nuitka/bin/nuitka --include-distribution-metadata=pycoffer --include-distribution-metadata=cofferfile --include-distribution-metadata=aesfile --include-distribution-metadata=naclfile --remove-output --onefile ./venv_nuitka/bin/pycoffer_static --output-dir=
 
 build:
@@ -74,3 +76,7 @@ benchmark:
 release:
 	-git push
 	gh release create v${VERSION}
+
+adaptaters:
+	cd docs && rm dev/adaptaters.rst
+	cd docs && make dev/adaptaters.rst

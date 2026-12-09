@@ -9,7 +9,7 @@ import os
 import sys
 # ~ import configparser
 
-if sys.version_info < (3, 10):
+if sys.version_info < (3, 10):  # pragma: no cover
     from importlib_metadata import entry_points  # noqa
 else:
     from importlib.metadata import entry_points  # noqa
@@ -25,7 +25,6 @@ class Config():
         with open(filename, 'r') as f:
             self.parser = self._imp_yaml.safe_load(f)
 
-    @classmethod
     @reify
     def _imp_yaml(cls):
         """Lazy loader for yaml"""
@@ -77,7 +76,11 @@ class Config():
         if section is None:
             section = 'DEFAULT'
 
+        if section not in self.parser:
+            raise KeyError("Unknown coffer section %s" % (section,))
         name = ret['type'] = self.parser[section]['type']
+        if name is None:
+            raise ValueError("coffer_type must be defined for %s" % (section,))
         if 'backup' in self.parser[section]:
             ret['backup'] = self.parser[section]['backup']
         else:
@@ -106,18 +109,14 @@ class Config():
                 ret['location'] = os.path.join(self.parser[section]['location'], '.'+section)
             else:
                 ret['location'] = self.parser[section]['location']
+        elif section == 'DEFAULT':
+            ret['location'] = os.path.expanduser('~/.pycoffer')
         else:
-            if section == 'DEFAULT':
-                ret['location'] = os.path.expanduser('~/.pycoffer')
             ret['location'] = '.' + section
-        if name is None:
-            raise ValueError("coffer_type must be defined for %s"%(section))
-        else:
-            crpt = entry_points(group='cofferfile.coffer', name=name)
-            if len(crpt) != 1:
-                raise IndexError("Problem loading %s : found %s matches"%(name, len(crpt)))
-            cls = tuple(crpt)[0].load()
-            ret['class'] = cls
+        crpt = entry_points(group='cofferfile.coffer', name=name)
+        if len(crpt) != 1:
+            raise IndexError("Problem loading %s : found %s matches"%(name, len(crpt)))
+        ret['class'] = tuple(crpt)[0].load()
         return ret
 
     @classmethod

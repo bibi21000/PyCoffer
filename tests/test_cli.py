@@ -59,6 +59,8 @@ def test_config(random_path, random_name):
     data2 = randbytes(1536)
     data2a = randbytes(7415)
     dataf = os.path.join(random_path, 'test%s.stzf'%random_name)
+    # Don't write in the current directory
+    coffer['location'] = os.path.join(random_path, 'confidential.coffer')
 
     with coffer['class'](coffer['location'], mode='wb', coffer_key=coffer['coffer_key'], secure_key=coffer['secure_key'], backup=coffer['backup']) as ff:
         assert repr(ff).startswith('<CofferBank')
@@ -125,8 +127,9 @@ def test_main_check_system(coffer_conf):
 
     runner = CliRunner()
     result = runner.invoke(main_cli.check, [])
-    # ~ assert 'Cryptors' in result.output
-    assert result.exit_code == 0
+    # A group without subcommand shows its help : click < 8.2 exits with 0, >= 8.2 with 2
+    assert result.exit_code in (0, 2)
+    assert 'system' in result.output
 
     result = runner.invoke(main_cli.check, ['system'])
     assert result.exit_code == 0

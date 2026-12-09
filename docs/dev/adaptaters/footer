@@ -7,13 +7,13 @@ Add your adaptater to this list :
 
 - launch test_plugin_fido_info
 
-    ..code ::
+    .. code::
 
         ./venv/bin/pytest tests/test_fido.py -k test_plugin_fido_info
 
 - this will generate a new file in docs/dev/adaptaters :
 
-    ..code ::
+    .. code::
 
         ExcelSecu_FIDO2_Security_Key
         FS_ePass_FIDO

@@ -57,7 +57,7 @@ def add(conf, coffer, source, target, replace):
 @cli.command(help='Delete file in coffer.')
 @main_lib.opt_configuration
 @main_lib.opt_coffer
-@click.option('-f', "--file", help='The file to delete in coffer.')
+@click.option('-i', "--file", help='The file to delete in coffer.')
 @click.option("--force", is_flag=True, show_default=True, default=False, help="Delete file without confirmation.")
 def delete(conf, coffer, file, force):
     if force is False:

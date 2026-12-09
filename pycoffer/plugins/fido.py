@@ -294,12 +294,14 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
                     return key1, key2
                 except cls._imp_fido2_client.ClientError as e:
                     if e.code == cls._imp_fido2_client.ClientError.ERR.DEVICE_INELIGIBLE:
+                        # ExcelSecu FIDO2 Security Key (1ea8:fc26)
                         pass
                     else:
                         raise
-                except (cls._imp_fido2_ctap.CtapError, IndexError):
+                except IndexError:
+                    # FS ePass FIDO (096e:0853)
                     pass
-        raise ValueError("Can't find valid credential in list")
+        raise ValueError("Can't find valid credential")
 
     @classmethod
     def derive_from_device(cls, device, cred_id: bytes, rp_id: str, salt1: bytes, salt2: bytes=None):
@@ -472,10 +474,15 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
             conf_orig['fido_rp_id'] = rp_id
             conf_orig['fido_credential_id'] = []
             if 'coffer_key' in conf_orig and conf_orig['coffer_key'] is not None:
-                conf_orig['fido_coffer'] = cls._imp_secrets.token_bytes(32)
+                if 'fido_coffer' not in conf_orig:
+                    conf_orig['fido_coffer'] = cls._imp_secrets.token_bytes(32)
+                if 'coffer_salt' not in conf_orig:
+                    conf_orig['coffer_salt'] = cls._imp_secrets.token_bytes(32)
             if 'secure_key' in conf_orig and conf_orig['secure_key'] is not None:
-                conf_orig['fido_secure'] = cls._imp_secrets.token_bytes(32)
-
+                if 'fido_secure' not in conf_orig:
+                    conf_orig['fido_secure'] = cls._imp_secrets.token_bytes(32)
+                if 'secure_salt' not in conf_orig:
+                    conf_orig['secure_salt'] = cls._imp_secrets.token_bytes(32)
         return private, cert
 
     @classmethod
@@ -495,6 +502,6 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         key1, key2 = cls.derive(config['fido_credential_id'], config['fido_rp_id'],
             config['fido_coffer'], config['fido_secure']
         )
-        config['coffer_key'] = key1
-        config['secure_key'] = key2
+        config['coffer_hmac'] = key1
+        config['secure_hmac'] = key2
         return config

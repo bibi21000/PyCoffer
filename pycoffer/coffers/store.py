@@ -19,6 +19,7 @@ import os
 from pyzstd import open as zstd_open, CParameter
 
 from pycoffer import Coffer
+from naclfile import NaclCryptor
 from naclfile.tar import TarFile as TarZstdNaclFile
 from naclfile.zstd import open as nacl_open
 
@@ -99,6 +100,20 @@ class CofferStore(Coffer):
         """Return a crypting open function to encrypt esternal files for examples.
         Use keys of the coffer."""
         return nacl_open(filename, mode=mode, **self.container_params, **kwargs)
+
+    @classmethod
+    def derive(cls, config):
+        """Derive a config.
+
+        The key depends on the KDF profile of the cryptor (aesfile, naclfile),
+        which is not stored in the encrypted files. Put 'coffer_kdf_profile'
+        and/or 'secure_kdf_profile' in the config to pin it (otherwise the
+        default profile of the installed library is used)."""
+        _, config['coffer_key'] = NaclCryptor.derive(config['coffer_hmac'], salt=config['coffer_salt'],
+            profile=config.get('coffer_kdf_profile'))
+        config['secure_key'] = None
+        return config
+
 
 def open(filename, mode="rb",
         auto_flush=False, backup=None,

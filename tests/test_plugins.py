@@ -141,7 +141,7 @@ def test_password_add_ls(coffer_conf):
 
     result = runner.invoke(pycoffer.plugins.password_cli.ls, ['--conf', coffer_conf, '--coffer', 'test'])
     assert result.exit_code == 0
-    assert 'https://test.url' in result.output
+    assert 'https://test.url' in result.output # noqa
 
     result = runner.invoke(pycoffer.plugins.password_cli.delete, ['--conf', coffer_conf, '--coffer', 'test', '--name', 'testname'])
     assert result.exit_code == 0
@@ -149,14 +149,14 @@ def test_password_add_ls(coffer_conf):
 
     result = runner.invoke(pycoffer.plugins.password_cli.ls, ['--conf', coffer_conf, '--coffer', 'test'])
     assert result.exit_code == 0
-    assert 'https://test.url' not in result.output
+    assert 'https://test.url' not in result.output # noqa
 
     result = runner.invoke(pycoffer.plugins.password_cli.import_chrome, ['--conf', coffer_conf, '--coffer', 'test', '--file', 'tests/chrome-password.csv'])
     assert result.exit_code == 0
 
     result = runner.invoke(pycoffer.plugins.password_cli.ls, ['--conf', coffer_conf, '--coffer', 'test'])
     assert result.exit_code == 0
-    assert 'www.totoaucongo.com' in result.output
+    assert 'www.totoaucongo.com' in result.output # noqa
 
     result = runner.invoke(pycoffer.plugins.password_cli.show, ['--conf', coffer_conf, '--coffer', 'test', '--name', 'tata.com', '--owner', 'chrome'])
     assert result.exit_code == 0

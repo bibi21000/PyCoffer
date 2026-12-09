@@ -59,7 +59,7 @@ Adaptaters informations
      - | (alg:-7 type:public-key)
        | (alg:-8 type:public-key)
        | (alg:-35 type:public-key)
-     - | 
+     - |
      - | 2
        | 1
      - | 1280
@@ -73,7 +73,7 @@ Adaptaters informations
      - | None
      - | None
      - | 100
-     - | 
+     - |
      - | Yubikey 5 NFC
    * - | ExcelSecu FIDO2 Security Key
        | (1ea8:fc25)
@@ -122,7 +122,7 @@ Adaptaters informations
      - | None
      - | None
      - | 50
-     - | 
+     - |
      - | SpearID FIDO2.fi
    * - | ExcelSecu FIDO2 Security Key
        | (1ea8:fc26)
@@ -146,7 +146,7 @@ Adaptaters informations
        | userVerificationMgmtPreview:False
      - | usb
      - | (alg:-7 type:public-key)
-     - | 
+     - |
      - | 1
      - | 2048
      - | 8
@@ -159,7 +159,7 @@ Adaptaters informations
      - | None
      - | None
      - | None
-     - | 
+     - |
      - | Thetis FIDO2 BioFP+
    * - | FS ePass FIDO
        | (096e:0853)
@@ -181,7 +181,7 @@ Adaptaters informations
      - | nfc
        | usb
      - | (alg:-7 type:public-key)
-     - | 
+     - |
      - | 1
      - | 1024
      - | 6
@@ -194,7 +194,7 @@ Adaptaters informations
      - | None
      - | None
      - | None
-     - | 
+     - |
      - | FEITIAN ePass FIDO2 NFC
    * - | NEOWAVE NEOWAVE Winkeo FIDO2
        | (1e0d:f1d0)
@@ -211,9 +211,9 @@ Adaptaters informations
        | up:True
        | plat:False
        | clientPin:True
-     - | 
-     - | 
-     - | 
+     - |
+     - |
+     - |
      - | 1
      - | 2048
      - | None
@@ -226,7 +226,7 @@ Adaptaters informations
      - | None
      - | None
      - | None
-     - | 
+     - |
      - | NEOWAVE Winkeo-A FIDO2
 
 |
@@ -237,13 +237,13 @@ Add your adaptater to this list :
 
 - launch test_plugin_fido_info
 
-    ..code ::
+    .. code::
 
         ./venv/bin/pytest tests/test_fido.py -k test_plugin_fido_info
 
 - this will generate a new file in docs/dev/adaptaters :
 
-    ..code ::
+    .. code::
 
         ExcelSecu_FIDO2_Security_Key
         FS_ePass_FIDO

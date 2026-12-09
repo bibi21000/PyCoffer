@@ -12,8 +12,10 @@ maintainers = [
 ]
 packages = ["pycoffer"]
 dependencies = [
+  "cofferfile >= 1.0.1",
   "pyzstd",
   "filelock",
+  "importlib_metadata; python_version < '3.10'",
 ]
 classifiers = [
   # How mature is this project? Common values are
@@ -28,6 +30,7 @@ classifiers = [
 
   # Pick your license as you wish (see also "license" above)
   "License :: OSI Approved :: MIT License",
+  "Topic :: Security :: Cryptography",
 
   # Specify the Python versions you support here.
   "Programming Language :: Python :: 3",
@@ -35,6 +38,7 @@ classifiers = [
   "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
 
   "Operating System :: OS Independent",
 ]
@@ -58,13 +62,15 @@ fido = "pycoffer.plugins.fido:Fido"
 [project.optional-dependencies]
 test = ["pytest", "coverage[toml]", "pytest-cov", "pytest-mock", "pytest-xdist", "pytest-random-order", "ruff", "bandit"]
 build = ["build", 'twine']
-cli = ["click", 'pyperclip', 'pyyaml', "naclfile", "aesfile"]
+# The built-in coffers (bank, store, market) need aesfile and naclfile
+cli = ["click", 'pyperclip', 'pyyaml', "naclfile >= 1.0.1", "aesfile >= 1.0.0"]
 doc = ["sphinx", "sphinxcontrib-programoutput", 'sphinx-pyproject', 'myst-parser']
 benchmark = ["pytest-ordering"]
 binaries = ["nuitka"]
-fernet = ["fernetfile"]
-nacl = ["naclfile"]
-aes = ["aesfile"]
+fernet = ["fernetfile >= 1.0.1"]
+tink = ["tinkfile >= 1.0.1"]
+nacl = ["naclfile >= 1.0.1"]
+aes = ["aesfile >= 1.0.0"]
 # apt install libpcsclite-dev python3-dev
 fido = ["fido2[pcsc]"]
 # fido = ["fido2[pcsc] >= 2"]

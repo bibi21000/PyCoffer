@@ -12,7 +12,6 @@ from . import OtherPlugin, CliInterface
 class Crypt(OtherPlugin, CliInterface):
     desc = "Encrypt/decrypt external files with key's coffer"
 
-    @classmethod
     @reify
     def _imp_lib_cli(cls):
         """Lazy loader for lib cli"""

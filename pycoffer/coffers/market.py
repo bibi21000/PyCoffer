@@ -15,6 +15,7 @@ __email__ = 'bibi21000@gmail.com'
 
 import os
 
+from naclfile import NaclCryptor
 from naclfile.zstd import open as nacl_open
 from pyzstd import CParameter
 
@@ -107,6 +108,20 @@ class CofferMarket(Coffer):
         """Return a crypting open function to encrypt esternal files for examples.
         Use keys of the coffer."""
         return nacl_open(filename, mode=mode, **self.secure_params, **kwargs)
+
+    @classmethod
+    def derive(cls, config):
+        """Derive a config.
+
+        The key depends on the KDF profile of the cryptor (aesfile, naclfile),
+        which is not stored in the encrypted files. Put 'coffer_kdf_profile'
+        and/or 'secure_kdf_profile' in the config to pin it (otherwise the
+        default profile of the installed library is used)."""
+        _, config['secure_key'] = NaclCryptor.derive(config['secure_hmac'], salt=config['secure_salt'],
+            profile=config.get('secure_kdf_profile'))
+        config['coffer_key'] = None
+        return config
+
 
 def open(filename, mode="rb",
         auto_flush=False, backup=None,

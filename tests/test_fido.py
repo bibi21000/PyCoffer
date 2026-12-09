@@ -14,6 +14,7 @@ import shutil
 import base64
 import logging
 import secrets
+import copy
 
 from Crypto.Random import get_random_bytes
 from nacl import utils
@@ -23,7 +24,7 @@ from pycoffer import config
 from pycoffer import main
 from pycoffer import main_cli
 from pycoffer import CofferInfo, Coffer, open as store_open
-from pycoffer.coffers.bank import CofferBank
+from pycoffer.coffers.bank import CofferBank, open as store_bank
 from pycoffer.plugins import Plugin, PluginInfo
 import pycoffer.plugins.fido_cli
 import pycoffer.plugins.fido
@@ -43,6 +44,8 @@ b'\xeak\x14\xcd\xd1/\xf7\xa9\xc5\x97t\xcc\xbfD\xb3U#\xb6\x8f\x12\xad\xd4C"\nd\xe
 b'\xb3\x12"Fo1\xe9\xc2i\xf9\x0f\x88\xca\xb5\xb9\xd7o\x94\x9e\xcf\xbc\xbf\xc4\xb6d\x84\xe7\xd4\x95\x03\x8bO',
 b'\xb6\xda!\xd2\rR\xa3\xa8o\xf7?F>\x88\xee({Ed\x05\xd7\xb2\x97\x89\xb20V4\x9e\x9a\xb3v\x86@\\oUb\xb8\x80\xdf\xb2P\x0b]j\xa2\xb2\xc8h!\x1b\x98\x1b\\\xaf J\x1e\x98\xd9O8\xba\x83\x97\x0f3\xf9\xf0x\xac\x1a l\xe8~\xea\n\x92\xfe\\\xfc\xc3\xa7O\x9f\xfe{\xacK\xdbV\xa1\\\x8a',
 b"\xf1\xbd\xc6\x03\x89\x8b\x12\xf1e%\xe4\xf4\x9ejM\x1e\x86\x16\xe8\x95\xba\x1f\x97V\x8d[\x8d]\xa2d;k\xbfp5\xd7\xbf*Ykx\xb4z\xf63C\xe6'\xa1n\xaa\xf6\x80\xbdM_2\x06/#\xac\x94\x85\xc39\xeb\x8c\x13\xb1\xcc\xe9\x87W\x10M[RH_\xaa\xfe\x044\t\xa2\xa4\x9c\x19e\x88j@\xcc\xb5\xae\x96",
+b'\x7f\x9a\x18\x95\x05k\xf3K2\x963\x82c\x16\rE\xbf\xf9XA\xe8(\x99\r\x976\x12\xc7\x96\xa9i]\xbc\x99\x96\x91b=\xd4!D\xe9\n\xee"\xfa\x04\xb3\xd9\xee$\x1f"\xea\xf0\x87M\xffF\x85\x84k\x8d\x94\x97\xaf\xd4~\xbf\xe6\xc3\n \x01\xc67\xcc\xa4a\xb0G<\xd8B\xd8\xbd\xea\xbb\xc9\x83\xcb\x04\xf8\x8d\xeb\xa3',
+b'AO\xe1\xfdu\x88|\xf8%\xb4\x16\xce\xa3\xf8\xe7\xb1e\xf5\xa5l\x0c\x94\xe6\nU\x93\xd7y\x03\x7f\xe3G\xf2\xca\xcd5\xb8\xbf\x91?&\x91\xf8w\x12\xba\xea3\xc1\xba\xb5\x9f\xfau\x98\x82\xe0x\n\xa2E?\xbb\xf1',
 ]
 
 try:
@@ -53,7 +56,7 @@ except (ImportError,):
     FIDO = 0
 
 @pytest.mark.skipif(FIDO < 1, reason="Need FIDO device")
-@pytest.mark.skip(reason="Manual test to register keys.")
+# ~ @pytest.mark.skip(reason="Manual test to register keys.")
 def test_plugin_fido_register(random_path, random_name):
     import fido2.client
     # ~ keyprv = secrets.token_bytes(32)
@@ -132,7 +135,9 @@ def test_plugin_fido_info(caplog, random_path, random_name):
     import fido2.client
     for key in pycoffer.plugins.fido.Fido.get_devices(extension=None):
         infos = pycoffer.plugins.fido.Fido.get_infos(key)
-        filename = infos['product_name'].replace(' ', '_')
+        filename = ("%s_%s"%(infos['product_name'], infos['usb_id'])).replace(' ', '_').replace(':', '_')
+        print(filename)
+        print(infos)
         capabilities = ['%s:%s'%(k,v) for k,v in infos['capabilities'].items()]
         certifications = ['%s:%s'%(k,v) for k,v in infos['info'].certifications.items()] if infos['info'].certifications is not None else []
         options = ['%s:%s'%(k,v) for k,v in infos['info'].options.items()]
@@ -168,6 +173,28 @@ def test_plugin_fido_info(caplog, random_path, random_name):
             ff.writelines(row([infos['info'].uv_modality]))
             ff.writelines(row([infos['info'].remaining_disc_creds]))
             ff.writelines(row(vendor_prototype_config_commands))
+            if infos['usb_id'] == '1050:0407':
+                ff.writelines(row([
+                    "Yubikey 5 NFC"
+                ]))
+            elif infos['usb_id'] == '1ea8:fc25':
+                ff.writelines(row([
+                    "SpearID FIDO2.fi"
+                ]))
+            elif infos['usb_id'] == '1ea8:fc26':
+                ff.writelines(row([
+                    "Thetis FIDO2 BioFP+"
+                ]))
+            elif infos['usb_id'] == '096e:0853':
+                ff.writelines(row([
+                    "FEITIAN ePass FIDO2 NFC K9"
+                ]))
+            elif infos['usb_id'] == '1e0d:f1d0':
+                ff.writelines(row([
+                    "NEOWAVE Winkeo-A FIDO2"
+                ]))
+
+    # ~ assert False
 
 @pytest.mark.skipif(FIDO < 1, reason="Need FIDO device")
 # ~ @pytest.mark.skip(reason="Work in progress.")
@@ -183,7 +210,7 @@ def test_plugin_fido_hmac(random_path, random_name):
     import aesfile
     import fido2.client
     salts = []
-    aessalt = secrets.token_bytes(16)
+    aessalt = secrets.token_bytes(32)
     salt = secrets.token_bytes(32)
     key = list(pycoffer.plugins.fido.Fido.get_devices())[0]
     for ident in CREDS:
@@ -342,14 +369,63 @@ def test_plugin_fido_lib(random_path, random_name):
 
 @pytest.mark.skipif(FIDO < 1, reason="Need FIDO device")
 def test_plugin_fido_auth(random_path, random_name):
+    COFFER_SALT = b'a' * 16
+    SECURE_SALT = b'b' * 16
     fname = 'tests/pycofferrc'
     coffer = 'fido_test'
     confcoff = Config(fname, chkmode=False).generate(coffer_name=coffer, type='bank', auth='fido')[coffer]
-    print(confcoff)
+    # ~ print(confcoff)
     fidoconfig = pycoffer.plugins.fido.Fido.generate_config(user_ident=USER_IDENT, rp_id=RP_ID, conf_orig=confcoff)
     confcoff['fido_credential_id'] = CREDS
-    print(confcoff)
+    confcoff['coffer_salt'] = COFFER_SALT
+    confcoff['secure_salt'] = SECURE_SALT
+
+    confcoff2 = Config(fname, chkmode=False).generate(coffer_name=coffer, type='bank', auth='fido')[coffer]
+    fidoconfig2 = pycoffer.plugins.fido.Fido.generate_config(user_ident=USER_IDENT, rp_id=RP_ID, conf_orig=confcoff2)
+    confcoff2['fido_credential_id'] = CREDS
+    confcoff2['coffer_salt'] = COFFER_SALT
+    confcoff2['secure_salt'] = SECURE_SALT
+
+   # ~ print(confcoff)
     authconfig = pycoffer.plugins.fido.Fido.authorize(confcoff)
+    authconfig2 = pycoffer.plugins.fido.Fido.authorize(confcoff2)
+
+    coffer_key = authconfig["coffer_key"]
+    coffer2_key = authconfig2["coffer_key"]
+    CofferBank.derive(authconfig)
+    CofferBank.derive(authconfig2)
     print(authconfig)
+    print(authconfig2)
+    assert id(authconfig) != id(authconfig2)
+    assert authconfig["coffer_key"] != coffer_key
+    assert coffer2_key != authconfig2["coffer_key"]
+    assert authconfig["coffer_key"] != authconfig2["coffer_key"]
+    assert authconfig["secure_key"] != authconfig2["secure_key"]
+
+    data = randbytes(2487)
+    data2 = randbytes(1536)
+    # ~ data2a = randbytes(7415)
+    dataf = os.path.join(random_path, 'test%s.stzf'%random_name)
+
+    with store_bank(dataf, mode='wb', coffer_key=authconfig["coffer_key"], secure_key=authconfig["secure_key"]) as ff:
+        assert repr(ff).startswith('<CofferBank')
+        ff.write(data, 'file1%s.data'%random_name)
+        ff.write(data2, 'file2%s.data'%random_name)
+        mtime = ff.mtime
+        assert ff.writable
+        assert ff.readable
+
+    with store_bank(dataf, "rb", coffer_key=authconfig2["coffer_key"], secure_key=authconfig2["secure_key"]) as ff:
+        assert data == ff.read('file1%s.data'%random_name)
+        assert data2 == ff.read('file2%s.data'%random_name)
+        assert not ff.writable
+        assert ff.readable
+
+    # ~ with open(dataf, "rb") as fdata:
+        # ~ with store_bank(fdata, "rb", coffer_key=key, secure_key=secure_key) as ff:
+            # ~ assert data == ff.read('file1%s.data'%random_name)
+            # ~ assert data2 == ff.read('file2%s.data'%random_name)
+            # ~ assert not ff.writable
+            # ~ assert ff.readable
 
     # ~ assert False
