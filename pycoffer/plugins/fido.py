@@ -37,6 +37,17 @@ except ImportError:
     class CliInteraction:
         pass
 
+class _GivenPinInteraction(CliInteraction):
+    """CliInteraction returning a PIN provided by the caller (no prompt)."""
+
+    def __init__(self, pin):
+        if hasattr(CliInteraction, 'prompt_up'):
+            super().__init__()
+        self._pin = pin
+
+    def request_pin(self, permissions, rd_id):
+        return self._pin
+
 class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
     desc = "Use FIDO "
 
@@ -82,12 +93,6 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         return importlib.import_module('fido2.ctap2.extensions')
 
     @reify
-    def _imp_fido2_ctap2_pin(cls):
-        """Lazy loader for lib fido2.ctap2.pin"""
-        import importlib
-        return importlib.import_module('fido2.ctap2.pin')
-
-    @reify
     def _imp_fido2_webauthn(cls):
         """Lazy loader for lib fido2.webauthn"""
         import importlib
@@ -127,7 +132,7 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
     def get_rp(cls, rp_id: str = 'pycoffer', rp_name: str = "PyCoffer"):
         """Get local RP.
         """
-        return cls._imp_fido2_webauthn.PublicKeyCredentialRpEntity(id=rp_id.encode(), name=rp_name)
+        return cls._imp_fido2_webauthn.PublicKeyCredentialRpEntity(id=rp_id, name=rp_name)
 
     @classmethod
     def get_ident(cls, size=32) -> str:
@@ -183,9 +188,8 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         user_interaction = kwargs.pop("user_interaction", None) or CliInteraction()
 
         client = cls._imp_fido2_client.Fido2Client(
-            device=device,
-            origin=origin,
-            verify=cls.verify_rp_id,
+            device,
+            cls._imp_fido2_client.DefaultClientDataCollector(origin, verify=cls.verify_rp_id),
             user_interaction=user_interaction,
             extensions=[cls._imp_fido2_ctap2_extensions.HmacSecretExtension(allow_hmac_secret=True)],
             **kwargs,
@@ -316,7 +320,7 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         # Authenticate the credential
         assertion_result = client.get_assertion(
             options=cls._imp_fido2_webauthn.PublicKeyCredentialRequestOptions(
-                rp_id=rp_id.encode(),
+                rp_id=rp_id,
                 challenge=challenge,
                 allow_credentials=allow_list,
                 extensions={"hmacGetSecret": salts},
@@ -342,22 +346,23 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         """List all FIDO credentials on your key that have the HMAC_SECRET extension enabled
         experimental
         """
-        client, _ = cls.get_client(device)
+        ctap2 = cls._imp_fido2_ctap2.Ctap2(device)
+        client, _ = cls.get_client(device, user_interaction=_GivenPinInteraction(pin))
 
         print(client.info)
         # Check if credential management is supported
         if "credentialMgmtPreview" not in client.info.options and "credMgmt" not in client.info.options:
-            raise TypeError(f"Key does {device} not allow credentialMgmt")
+            raise TypeError(f"Key {device} does not allow credentialMgmt")
 
-        client_pin = cls._imp_fido2_ctap2_pin.ClientPin(client._backend.ctap2)
+        client_pin = cls._imp_fido2_ctap2.ClientPin(ctap2)
         client_token = client_pin.get_pin_token(
             pin,
-            cls._imp_fido2_ctap2_pin.ClientPin.PERMISSION.CREDENTIAL_MGMT
+            cls._imp_fido2_ctap2.ClientPin.PERMISSION.CREDENTIAL_MGMT
         )
 
         # Initialize credential management
         cred_mgmt = cls._imp_fido2_ctap2.CredentialManagement(
-            client._backend.ctap2,
+            ctap2,
             client_pin.protocol,
             client_token
         )
@@ -416,20 +421,29 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
                         test_salt = b"test_salt_000000000000000000000000"
 
                         # Get assertion with HMAC_SECRET
-                        assertions = client.get_assertion(
-                            rp_id,
-                            b"challenge",
-                            [{"type": "public-key", "id": cred_id}],
-                            pin=pin,
-                            extensions={"hmacGetSecret": {"salt1": test_salt}}
+                        options = cls._imp_fido2_webauthn.PublicKeyCredentialRequestOptions(
+                            rp_id=rp_id,
+                            challenge=cls._imp_secrets.token_bytes(32),
+                            allow_credentials=[
+                                cls._imp_fido2_webauthn.PublicKeyCredentialDescriptor(
+                                    type=cls._imp_fido2_webauthn.PublicKeyCredentialType.PUBLIC_KEY,
+                                    id=cred_id
+                                )
+                            ],
+                            extensions={"hmacGetSecret": {"salt1": test_salt}},
                         )
+                        assertion = client.get_assertion(
+                            options=options
+                        ).get_response(0)
 
-                        assertion = assertions.get_response(0)
-                        if "hmacGetSecret" in assertion.auth_data.extensions:
-                            hmac_secret = assertion.auth_data.extensions["hmacGetSecret"]["output1"]
-                            print(f"      HMAC Test: Success (first 8 bytes: {hmac_secret[:8].hex()})")
+                        if hasattr(assertion, 'client_extension_results'):
+                            client_extension_results = assertion.client_extension_results
                         else:
-                            print("      HMAC Test: Failed (no extension in response)")
+                            client_extension_results = assertion.extension_results
+                        if client_extension_results is None or "hmacGetSecret" not in client_extension_results:
+                            raise RuntimeError("Can't get HmacSecret")
+                        hmac_secret = client_extension_results["hmacGetSecret"]["output1"]
+                        print(f"      HMAC Test: Success (first 8 bytes: {hmac_secret[:8].hex()})")
 
                     except Exception as e:  # noqa: BLE001 : best effort test, keep listing the others
                         print(f"      HMAC Test: Failed ({str(e)[:50]}...)")
