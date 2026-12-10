@@ -1,12 +1,23 @@
 """MarketStore :
 
+.. warning::
+    **For tests only : do not use it for real-world data** (see S11 in
+    SECURITY_AUDIT.md). Only the **content** of the files is encrypted :
+
+    - names, sizes and dates of the files are **public** (readable without the key),
+    - the structure of the container is **not authenticated** : without the key,
+      an attacker can remove or swap a file and nothing detects it.
+
+    Use ``CofferBank`` or ``CofferStore`` for data which matter. Opening a
+    ``CofferMarket`` emits an :class:`pycoffer.InsecureCofferWarning`.
+
 - File encyption with Nacl
 - Coffer compression with Pyzstd
 - Autoflush disable : close coffer or call flush to write update to coffer file.
 
 Usage:
 
-- Archiving big files
+- Tests, benchmarks, archiving non confidential big files
 
 """
 __author__ = 'bibi21000 aka Sébastien GALLET'
@@ -25,8 +36,21 @@ from pycoffer import Coffer
 class CofferMarket(Coffer):
     """Container only compressed (zstd), the content of each file is encrypted with Nacl.
 
-    Names, sizes and dates of the files are not encrypted.
+    .. warning::
+        **For tests only, never for real-world data.**
+        Names, sizes and dates of the files are not encrypted, and the
+        container is not authenticated : a file can be removed or swapped
+        without the key and without any error. Use ``CofferBank`` or
+        ``CofferStore`` instead. An :class:`pycoffer.InsecureCofferWarning`
+        is emitted when a ``CofferMarket`` is opened.
     """
+
+    insecure_warning = (
+        "CofferMarket is for tests only and must not be used in the real world : "
+        "names, sizes and dates of the files are public and the structure of the "
+        "coffer is not authenticated (a file can be removed or swapped without the key). "
+        "Use CofferBank or CofferStore."
+    )
 
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=False, backup=None,

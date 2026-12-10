@@ -38,6 +38,7 @@ class PasswordInfo(PasswordInfoPublic):
 class Password(FilePlugin, CliInterface):
     desc = "Manage password in coffer"
     arcname = '.plugins/passwd'
+    store_classes = (PasswordInfo, PasswordInfoPublic)
 
     def __init__(self):
         super().__init__()
@@ -67,8 +68,18 @@ class Password(FilePlugin, CliInterface):
         return PasswordInfo
 
     def store_load(self, data):
-        """Load data from store in coffer"""
+        """Load data from store in coffer.
+
+        The data come from the coffer file : they are checked, even if the
+        loading of the pickle is restricted."""
         if data is not None:
+            if not isinstance(data, dict):
+                raise ValueError(f"Invalid password store : {type(data).__name__}")
+            for key, value in data.items():
+                if not (isinstance(key, tuple) and len(key) == 2):
+                    raise ValueError("Invalid password store : bad key")
+                if not isinstance(value, PasswordInfo):
+                    raise ValueError("Invalid password store : bad value")  # noqa: TRY004
             self.store = data
         self._modified = False
 

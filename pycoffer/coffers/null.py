@@ -1,5 +1,11 @@
 """NullStore :
 
+.. warning::
+    **For tests only : do not use it for real-world data.** Nothing is
+    encrypted nor authenticated (compression only) : anybody can read and
+    modify the coffer. Opening a ``CofferNull`` emits an
+    :class:`pycoffer.InsecureCofferWarning`.
+
 - No encyption at all !!! for testing only
 - Coffer compression with Pyzstd
 - Files use internal open
@@ -18,7 +24,19 @@ from pycoffer import Coffer
 
 
 class CofferNull(Coffer):
-    """A coffer without any encryption (compression only) : for tests, never for secrets."""
+    """A coffer without any encryption (compression only) : for tests, never for secrets.
+
+    .. warning::
+        **For tests only, never for real-world data.** The coffer is readable
+        and modifiable by anybody. An :class:`pycoffer.InsecureCofferWarning`
+        is emitted when a ``CofferNull`` is opened.
+    """
+
+    insecure_warning = (
+        "CofferNull is for tests only and must not be used in the real world : "
+        "nothing is encrypted nor authenticated (compression only). "
+        "Use CofferBank or CofferStore."
+    )
 
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=False, backup=None, **kwargs):
@@ -73,7 +91,7 @@ class CofferNull(Coffer):
 def open(filename, mode="rb",
         auto_flush=False, backup=None,
         **kwargs):
-    """Open a CofferMarket file in binary mode.
+    """Open a CofferNull file in binary mode.
 
     The filename argument can be an actual filename (a str or bytes object), or
     an existing file object to read from or write to.

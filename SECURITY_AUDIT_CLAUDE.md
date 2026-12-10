@@ -7,7 +7,7 @@ Threat model: the attacker can read, copy and modify the coffer file and its bac
 **without the keys**; a received coffer can be hostile; the machine is shared (other users,
 `/tmp`, logs).
 
-The `xfail(strict=True)` tests in `tests/test_security.py` describe each open point: they fail
+The `xfail(strict=True)` tests in `tests/test_security.py` describe each open point (S4 and S11 are closed: their tests are now regular tests): they fail
 on purpose today and will turn the suite red when the protection is added, then remove the marker.
 See also [SECURITY.md](SECURITY.md) for the policy and the usage recommendations.
 
@@ -19,13 +19,19 @@ See also [SECURITY.md](SECURITY.md) for the policy and the usage recommendations
 | C2 | `CofferStore` opened in mode `a`/`w`: `read`, `readlines`, `pickle_load` and `extract` failed (compression option `CParameter` refused when reading by pyzstd >= 0.18). | Compression options are only given when writing. |
 | C3 | A new coffer was created with mode `0644`. | Created with `0600`; the mode of an existing coffer is kept. |
 | C4 | Backup (`backup`): a window without any coffer between the move and the write. | Hard link to the previous version, then atomic replacement. |
+| S4 | `pickle`/`dill` of the plugins loaded without restriction: code execution (demonstrated). | `pycoffer.safepickle`: restricted `Unpickler` with an allow-list (builtin types, `datetime`, `OrderedDict`, `Decimal`, and the classes declared by the plugin in `FilePlugin.store_classes`). Anything else raises `UnsafePickleError` before being called. Dump uses the standard `pickle` (no more `dill`: what it dumps could not be loaded back). `Password.store_load` also validates the structure. |
+| S11 | `CofferMarket`: public names/sizes/dates and unauthenticated container (a file can be removed without the key). | **Documented, not fixed**: `CofferMarket` and `CofferNull` are declared *for tests only, never for real-world data* in their docstrings and in the README, and emit an `InsecureCofferWarning` when opened. Use Bank or Store for real data. The limits are pinned by tests. |
+
+### Plugin system hardening (with S4)
+
+- `Plugin.collect`: a plugin which fails to import is logged and skipped when listing (the command line, built from all plugins, no longer breaks); it raises `PluginError` when asked by name. The group now matches `group` and `group.*` only (not any group starting with the same letters).
+- `Coffer.plugin`: the entry point must be a `Plugin` subclass with a known category, else a clear `PluginError` (before: obscure `RuntimeError`, or running any class). Not found / ambiguous: `PluginNotFoundError` (still an `IndexError`).
+- `PluginInfo.to_dict` returns a copy.
 
 ## 2. Open points, by priority
 
 | Id | Severity | Finding (verified) | Proposed improvement |
 |----|----------|--------------------|----------------------|
-| **S11** | **High** | `CofferMarket` only encrypts the **content** of the files. The container (zstd + tar) is readable: names, sizes and dates are visible, and an attacker **without the key can remove or swap a file with no error** (demonstrated). | Encrypt and authenticate the container (like Bank/Store), or document clearly "public metadata, unauthenticated structure" and don't use it for critical data. |
-| **S4** | **High** | `pickle`/`dill` loaded without restriction: a booby-trapped object in `.plugins/passwd` runs code when the plugin is opened (demonstrated). It requires write access to the coffer (the key), but matters for a shared coffer or a leaked key. | Restricted `Unpickler` (allow-list: builtin types, `datetime`, `pycoffer.*`) or a JSON/msgpack format for the plugins. |
 | **S1** | **High** | After a crash (`kill -9`, power loss) the **clear** content stays in `/tmp/.coff_*` (demonstrated). | Temporary directory on tmpfs (`/dev/shm`, `$XDG_RUNTIME_DIR`) by default; clean orphan `.coff_*` directories (PID in the name) when opening; handle `SIGTERM`/`SIGINT` and `atexit`. |
 | **S2** | High | Store and Null keep the files **in clear** (compressed only) in the temporary directory. Bank/Market keep them encrypted there (tested). | Use the per-file encryption of Bank everywhere, or tmpfs plus wiping; don't present Store/Null as safe against another user or forensics. |
 | **S6** | Medium | The configuration file holds the keys in clear; `Config.check_perms()` exists but is **never called** (`chkmode` is ignored). | Call `check_perms` when opening (refuse if not `600`), create the configuration with `0600`. Better: keys in a keyring / environment variable / derived from a password. |

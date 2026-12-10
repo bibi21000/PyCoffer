@@ -635,17 +635,56 @@ def _market_without_key_attack(random_path):
     return not isinstance(res, Exception)
 
 
-@pytest.mark.xfail(strict=True, reason="S11: Market : the container is not encrypted nor authenticated, a file can be removed without the key")
-def test_gap_market_detects_removed_file(random_path):
-    assert _market_without_key_attack(random_path) is False
+# S11 : the Market container is public and not authenticated. It will not be
+# fixed : CofferMarket is documented (and warns when opened) as "for tests only".
+# The two tests below pin the documented limits : if one day the container is
+# encrypted, they turn red and the documentation must be updated.
+
+def test_market_known_limit_removed_file_is_not_detected(random_path):
+    assert _market_without_key_attack(random_path) is True
 
 
-@pytest.mark.xfail(strict=True, reason="S11: Market : names, sizes and dates are readable in the coffer file")
-def test_gap_market_hides_names(random_path):
+def test_market_known_limit_names_are_public(random_path):
     fname = os.path.join(random_path, 'mn.coffer')
     make_coffer(CofferMarket, fname)
     import pyzstd
-    assert MARKER_NAME.encode() not in pyzstd.decompress(Path(fname).read_bytes())
+    assert MARKER_NAME.encode() in pyzstd.decompress(Path(fname).read_bytes())
+
+
+@pytest.mark.parametrize('cls', (CofferMarket, CofferNull))
+def test_test_only_coffers_warn_when_opened(cls, random_path):
+    from pycoffer import InsecureCofferWarning
+    fname = os.path.join(random_path, 'warn.coffer')
+    with pytest.warns(InsecureCofferWarning, match='for tests only'):
+        with cls(fname, mode='w', **cls.gen_params()) as ff:
+            ff.write(b'x', 'a')
+
+
+@pytest.mark.parametrize('cls', (CofferMarket, CofferNull))
+def test_test_only_coffers_warn_through_open_helper(cls, random_path):
+    import importlib
+    from pycoffer import InsecureCofferWarning
+    mod = importlib.import_module(cls.__module__)
+    with pytest.warns(InsecureCofferWarning):
+        with mod.open(os.path.join(random_path, 'w.coffer'), 'wb', **cls.gen_params()) as ff:
+            ff.write(b'x', 'a')
+
+
+@pytest.mark.parametrize('cls', (CofferBank, CofferStore))
+def test_real_coffers_do_not_warn(cls, random_path):
+    import warnings
+    from pycoffer import InsecureCofferWarning
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', InsecureCofferWarning)
+        with cls(os.path.join(random_path, 'ok.coffer'), mode='w', **cls.gen_params()) as ff:
+            ff.write(b'x', 'a')
+
+
+def test_warning_text_says_tests_only():
+    for cls in (CofferMarket, CofferNull):
+        assert 'for tests only' in cls.insecure_warning
+        assert 'real world' in cls.insecure_warning
+        assert 'for tests only' in cls.__doc__.lower() and 'real-world' in cls.__doc__
 
 
 @pytest.mark.xfail(strict=True, reason="S12: extracted (decrypted) files follow the umask, ie. 644")
@@ -662,8 +701,9 @@ def test_gap_extract_permissions_are_private(random_path):
     assert perms(os.path.join(out, 'a')) & 0o077 == 0
 
 
-@pytest.mark.xfail(strict=True, reason="S4: pickle (or dill) of the plugins is loaded without restriction : code execution")
-def test_gap_pickle_cannot_execute_code(random_path):
+def test_pickle_cannot_execute_code(random_path):
+    """S4 : a booby-trapped plugin store is refused, and nothing is executed"""
+    from pycoffer.safepickle import UnsafePickleError
     proof = os.path.join(random_path, 'RCE_PROOF')
 
     class Evil:
@@ -674,8 +714,9 @@ def test_gap_pickle_cannot_execute_code(random_path):
     with CofferNull(fname, mode='w') as ff:
         ff.pickle_dump(Evil(), '.plugins/passwd')
     with CofferNull(fname, mode='a') as ff:
-        with ff.plugin('password'):
-            pass
+        with pytest.raises(UnsafePickleError):
+            with ff.plugin('password'):
+                pass
     assert not os.path.exists(proof)
 
 

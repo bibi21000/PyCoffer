@@ -97,6 +97,8 @@ allow-direct-references = true
 [tool.pytest.ini_options]
 # addopts = "--cov=pycoffer --cov-report xml --junitxml=junit.xml"
 addopts = "--cov=pycoffer --durations=0 --cov-report html --junitxml=junit.xml"
+# CofferNull and CofferMarket (for tests only) warn when opened : expected in the tests
+filterwarnings = ["ignore::pycoffer.InsecureCofferWarning"]
 
 [tool.coverage.run]
 source = ['pycoffer']

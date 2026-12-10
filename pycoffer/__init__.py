@@ -11,17 +11,27 @@ import shutil
 import tempfile
 import threading
 import time
+import warnings
 from contextlib import contextmanager
 
 from cofferfile import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE, _open_cls
-from cofferfile.decorator import reify
 from filelock import FileLock
 
-from .plugins import Plugin
+from . import safepickle
+from .plugins import Plugin, PluginNotFoundError
 
 _open = open
 
 log = logging.getLogger( __name__ )
+
+class InsecureCofferWarning(UserWarning):
+    """The coffer type used is for tests only : it must not protect real data.
+
+    Raised (as a warning) when opening a coffer type which does not give the
+    guaranties of a real coffer (no encryption, public metadata, ...).
+    To silence it in your tests :
+    ``warnings.simplefilter('ignore', InsecureCofferWarning)``."""
+
 
 class CofferInfo:
     """A member of a coffer : its name in the coffer and its path in the clear temporary directory."""
@@ -89,6 +99,11 @@ class Coffer:
 
     filename = None
 
+    insecure_warning = None
+    """If not None, the text of the warning (:class:`InsecureCofferWarning`)
+    emitted each time a coffer of this type is opened. Used by the coffer types
+    which are for tests only (not for real-world data)."""
+
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=True, backup=None,
             secure_open=None, secure_params=None,
@@ -139,6 +154,8 @@ class Coffer:
         In write mode, this is the same, except that this happen only in write mode.
         No lock in read mode.
         """
+        if self.insecure_warning is not None:
+            warnings.warn(self.insecure_warning, InsecureCofferWarning, stacklevel=3)
         if container_class is None:
             raise ValueError(f"Invalid container class: {container_class!r}")
         if container_params is None:
@@ -596,18 +613,13 @@ class Coffer:
         return self.mode == WRITE or self.mode == APPEND \
             or self.mode == EXCLUSIVE
 
-    @reify
-    def _imp_pickle(cls):
-        """Lazy loader for dill pickle"""
-        import importlib
-        try:
-            return importlib.import_module('dill')
-        except ModuleNotFoundError:
-            log.debug("Can't find dill ... use pickle")
-        return importlib.import_module('pickle')
-
     def pickle_dump(self, data, arcname=None):
-        """Dump pickle to coffer"""
+        """Dump pickle to coffer.
+
+        The standard ``pickle`` is used (not ``dill``) : what is dumped can
+        be loaded back by :meth:`pickle_load`, as long as it only contains
+        builtin types, ``datetime``, ``OrderedDict``, ``Decimal`` and the
+        classes given in ``allowed`` when loading."""
         if isinstance(arcname, CofferInfo):
             finfo = arcname
         else:
@@ -621,33 +633,49 @@ class Coffer:
             os.makedirs(os.path.join(self.dirpath, arcinfo.subdir), exist_ok=True)
 
         with self.secure_open(arcinfo.path, mode='wb', **self._secure_kwargs('wb')) as f:
-            self._imp_pickle.dump(data, f)
+            safepickle.dump(data, f)
 
         self.dirmtime = time.time_ns()
 
-    def pickle_load(self, arcname=None):
-        """Load pickle from coffer"""
+    def pickle_load(self, arcname=None, allowed=()):
+        """Load pickle from coffer.
+
+        The loading is restricted (see :mod:`pycoffer.safepickle`) : a pickle
+        can't run code. Only builtin types, ``datetime``, ``OrderedDict`` and
+        ``Decimal`` can be loaded, plus the classes given in ``allowed``.
+        Anything else raises a :class:`pycoffer.safepickle.UnsafePickleError`.
+
+        :param arcname: The name in the coffer.
+        :param allowed: A list of classes which can be loaded (your own data classes).
+        """
         if isinstance(arcname, CofferInfo):
             finfo = arcname
         else:
             finfo = CofferInfo(arcname, store_path=self.dirpath)
         with self._lock:
-            return self._pickle_load(arcinfo=finfo)
+            return self._pickle_load(arcinfo=finfo, allowed=allowed)
 
-    def _pickle_load(self, arcinfo=None):
-        """Load pickle from coffer"""
+    def _pickle_load(self, arcinfo=None, allowed=()):
+        """Load pickle from coffer without lock"""
         if os.path.isfile(arcinfo.path) is False:
             return None
         with self.secure_open(arcinfo.path, mode='rb', **self._secure_kwargs('rb')) as f:
-            return self._imp_pickle.load(f)
+            return safepickle.load(f, allowed=allowed)
 
     @contextmanager
     def plugin(self, name=None, group='cofferfile.plugin'):
-        """Return a plugin"""
+        """Return a plugin.
+
+        The plugin is found by its name in the entry points of ``group``.
+        It must be a subclass of :class:`pycoffer.plugins.Plugin` with a known
+        category, otherwise a :class:`pycoffer.plugins.PluginError` is raised.
+        """
         plgcls = Plugin.collect(name=name, group=group)
         if len(plgcls) != 1:
-            raise IndexError(f"Problem loading {name} : found {len(plgcls)} matches")
-        plg = plgcls[0]()
+            raise PluginNotFoundError(f"Problem loading {name} : found {len(plgcls)} matches")
+        plgcls = plgcls[0]
+        Plugin.check(plgcls, name=name)
+        plg = plgcls()
 
         if plg.category == 'coffer':
             # These plugins have total control on coffer and locks
@@ -660,10 +688,11 @@ class Coffer:
 
         elif plg.category == 'file':
             with self._lock:
-                # These plugins have access to a pickle storage
+                # These plugins have access to a pickle storage, restricted to
+                # the classes they declare (a coffer can be hostile)
                 finfo = CofferInfo(plg.arcname, store_path=self.dirpath)
                 if os.path.isfile(finfo.path) is True:
-                    plg.store_load(self._pickle_load(finfo))
+                    plg.store_load(self._pickle_load(finfo, allowed=plg.store_allowed()))
 
                 yield plg
 

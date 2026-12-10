@@ -12,3 +12,30 @@ Store your confidential data in a secure coffer.
 User doc : https://bibi21000.github.io/PyCoffer/usage/install.html
 
 Developer doc : https://bibi21000.github.io/PyCoffer/dev/coffer.html
+
+## Coffer types
+
+| Type | Encryption | Use |
+|------|------------|-----|
+| `bank` | Whole container (names, sizes, structure, integrity) + files | Real data |
+| `store` | Whole container | Real data |
+| `market` | **Content of the files only** | **Tests only** |
+| `null` | **None** (compression only) | **Tests only** |
+
+> **Warning: `market` and `null` are for tests only. Do not use them in the real world.**
+>
+> - `null` encrypts nothing: anybody can read and modify the coffer.
+> - `market` only encrypts the content of the files. Names, sizes and dates are public and the
+>   structure of the container is not authenticated: without the key, an attacker can remove or
+>   swap a file and nothing detects it (see S11 in [SECURITY_AUDIT.md](SECURITY_AUDIT.md)).
+>
+> Opening one of them emits a `pycoffer.InsecureCofferWarning`. In your tests, silence it with
+> `warnings.simplefilter("ignore", pycoffer.InsecureCofferWarning)`.
+
+## Plugins
+
+Plugin data (ie. the passwords) are stored with `pickle`, but loaded with an allow-list
+(`pycoffer.safepickle`): only builtin types, `datetime`, `OrderedDict`, `Decimal` and the classes
+declared by the plugin (`FilePlugin.store_classes`) can be loaded. A booby-trapped coffer raises
+`UnsafePickleError` instead of running code. For your own data classes:
+`coffer.pickle_load(name, allowed=[MyClass])`.

@@ -2,9 +2,25 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import datetime
+import logging
 import sys
 
 from cofferfile.decorator import reify
+
+log = logging.getLogger(__name__)
+
+CATEGORIES = ('coffer', 'file', 'other', 'auth')
+"""The known plugin categories."""
+
+
+class PluginError(Exception):
+    """A plugin can't be loaded or is not valid."""
+
+
+class PluginNotFoundError(PluginError, IndexError):
+    """No plugin (or more than one) found for a name.
+
+    It is also an ``IndexError`` for compatibility."""
 
 
 class classproperty:
@@ -39,8 +55,8 @@ class PluginInfo:
             self.mtime = mtime
 
     def to_dict(self):
-        """Convert to dict"""
-        return vars(self)
+        """Convert to dict (a copy : changing it doesn't change the info)"""
+        return dict(vars(self))
 
     def __repr__(self):
         """A repr of the plugin information"""
@@ -66,23 +82,48 @@ class Plugin:
 
     @classmethod
     def collect(cls, name=None, group="cofferfile.plugin"):
-        """Collect plugins"""
+        """Collect plugins.
+
+        ``group`` matches the entry point group itself and its sub-groups
+        (``group.xxx``), not any group which only starts with the same letters.
+
+        When ``name`` is None (listing), a plugin which can't be loaded (missing
+        dependency, bug, ...) is logged and skipped : it must not break the others
+        (the command line is built from all the plugins). When a ``name`` is
+        asked, a failure is raised as a :class:`PluginError`.
+        """
         eps = cls._imp_metadata.entry_points()
         grps = []
         for grp in eps.groups:
-            if grp.startswith(group) is False:
-                continue
-            grps.append(grp)
+            if grp == group or grp.startswith(group + '.'):
+                grps.append(grp)
 
         plugins = []
         for grp in grps:
-            eps = cls._imp_metadata.entry_points(group=grp)
-            for ep in eps:
+            for ep in cls._imp_metadata.entry_points(group=grp):
                 if name is not None and ep.name != name:
                     continue
-                plugins.append(ep.load())
+                try:
+                    plugins.append(ep.load())
+                except Exception as exc:
+                    if name is not None:
+                        raise PluginError(f"Can't load plugin {ep.name!r} ({ep.value}) : {exc}") from exc
+                    log.warning("Can't load plugin %r (%s) : %s", ep.name, ep.value, exc)
+                    log.debug("Plugin %r failed to load", ep.name, exc_info=True)
 
         return plugins
+
+    @classmethod
+    def check(cls, plgcls, name=None):
+        """Check that a loaded entry point is a valid plugin.
+
+        Raises a :class:`PluginError` if it is not a subclass of :class:`Plugin`
+        or if its category is unknown : never run something which is not a plugin."""
+        if not (isinstance(plgcls, type) and issubclass(plgcls, Plugin)):
+            raise PluginError(f"Plugin {name!r} is not a subclass of Plugin : {plgcls!r}")
+        if plgcls.category not in CATEGORIES:
+            raise PluginError(f"Plugin {name!r} has an unknown category {plgcls.category!r} : "
+                f"should be one of {CATEGORIES}")
 
     @classmethod
     def collect_cli(cls, group="cofferfile.plugin"):
@@ -140,9 +181,21 @@ class FilePlugin(Plugin):
     category = 'file'
     arcname = None
     """The name of the picke for data. Should be in .plugins/ directory."""
+    store_classes = ()
+    """The classes of the data stored by the plugin.
+
+    The pickle of the plugin is loaded in restricted mode (see
+    :mod:`pycoffer.safepickle`) : only builtin types, ``datetime`` and these
+    classes (and :class:`PluginInfo`) can be loaded. A class which is not
+    declared here can be dumped but is refused when loading."""
 
     def __init__(self):
         self._modified = False
+
+    @classmethod
+    def store_allowed(cls):
+        """The classes allowed when loading the store of the plugin"""
+        return (PluginInfo,) + tuple(cls.store_classes)
 
     @property
     def modified(self):
