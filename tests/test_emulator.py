@@ -10,7 +10,10 @@ import secrets
 
 import pytest
 
-from soft_authenticator import SoftAuthenticator, SoftClient
+try:
+    from .soft_authenticator import SoftAuthenticator, SoftClient
+except ImportError:  # standalone / fido-testkit layout
+    from soft_authenticator import SoftAuthenticator, SoftClient
 
 
 @pytest.fixture()
@@ -91,7 +94,7 @@ class TestEmulatorSemantics:
         assert 'hmac-secret' in auth.info.extensions
 
     def test_pin_set_changes_info(self):
-        from soft_authenticator import SoftAuthenticator as S
+        from .soft_authenticator import SoftAuthenticator as S
         assert S(pin='1234').info.options['clientPin'] is True
         assert S().info.options['clientPin'] is False
 

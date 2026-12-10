@@ -7,7 +7,10 @@ import pytest
 from fido2.webauthn import PublicKeyCredentialParameters
 from fido2.webauthn import PublicKeyCredentialType
 
-from conftest import derive
+try:
+    from .conftest import derive
+except ImportError:  # standalone / fido-testkit layout
+    from conftest import derive
 
 
 class TestReportedCapabilities:
