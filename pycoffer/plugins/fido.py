@@ -346,7 +346,6 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         """List all FIDO credentials on your key that have the HMAC_SECRET extension enabled
         experimental
         """
-        ctap2 = cls._imp_fido2_ctap2.Ctap2(device)
         client, _ = cls.get_client(device, user_interaction=_GivenPinInteraction(pin))
 
         print(client.info)
@@ -354,6 +353,7 @@ class Fido(AuthPlugin, CliInterface, AuthInterface, ConfigInterface):
         if "credentialMgmtPreview" not in client.info.options and "credMgmt" not in client.info.options:
             raise TypeError(f"Key {device} does not allow credentialMgmt")
 
+        ctap2 = cls._imp_fido2_ctap2.Ctap2(device)
         client_pin = cls._imp_fido2_ctap2.ClientPin(ctap2)
         client_token = client_pin.get_pin_token(
             pin,

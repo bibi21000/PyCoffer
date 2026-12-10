@@ -8,6 +8,7 @@ from unittest import mock
 
 import pytest
 from click.testing import CliRunner
+from fido2.ctap2 import ClientPin
 from fido2.ctap2.credman import CredentialManagement
 
 import pycoffer.plugins.fido_cli
@@ -50,12 +51,26 @@ def fake_client(options):
     return client
 
 
+class FakeClientPin:
+    """What ClientPin looks like for list_rps : a protocol and a token"""
+    PERMISSION = ClientPin.PERMISSION
+
+    def __init__(self, ctap2):
+        self.protocol = SimpleNamespace(version=1)
+
+    def get_pin_token(self, pin, permissions=None, permissions_rpid=None):
+        return b'fake-token'
+
+
 @pytest.fixture
 def fake_fido(mocker):
     FakeCredMgmt.instances.clear()
     mocker.patch.object(Fido, 'get_client', return_value=(fake_client({'credMgmt': True}), None))
-    mocker.patch.object(Fido, '_imp_fido2_ctap2_pin', mock.MagicMock())
-    mocker.patch.object(Fido, '_imp_fido2_ctap2', SimpleNamespace(CredentialManagement=FakeCredMgmt))
+    mocker.patch.object(Fido, '_imp_fido2_ctap2', SimpleNamespace(
+        Ctap2=lambda device: object(),
+        ClientPin=FakeClientPin,
+        CredentialManagement=FakeCredMgmt,
+    ))
     return Fido
 
 

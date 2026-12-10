@@ -87,7 +87,7 @@ class SoftBackend:
     is_emulator = True
 
     def __init__(self):
-        from soft_authenticator import SoftAuthenticator, SoftClient
+        from .soft_authenticator import SoftAuthenticator, SoftClient
         self.auth = SoftAuthenticator()
         self.client = SoftClient(self.auth)
         self.rp_id = 'pycoffer-test'
