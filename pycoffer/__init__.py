@@ -4,15 +4,30 @@
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
+import atexit
+import errno
+import hashlib
 import io
 import logging
 import os
+import posixpath
+import re
+import secrets
 import shutil
+import signal
+import stat
+import tarfile
 import tempfile
 import threading
 import time
 import warnings
 from contextlib import contextmanager
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover
+    # Windows : no orphan detection (see clean_orphans)
+    fcntl = None
 
 from cofferfile import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE, _open_cls
 from filelock import FileLock
@@ -24,6 +39,51 @@ _open = open
 
 log = logging.getLogger( __name__ )
 
+# --------------------------------------------------------------------------
+# Names in logs (S5)
+# --------------------------------------------------------------------------
+
+# Random for each process : a hash found in a log can't be reversed with a
+# dictionary of file names, but the same name has the same mask in a log.
+_MASK_KEY = secrets.token_bytes(16)
+
+
+def mask_name(name):
+    """A mask of a name of the coffer, safe to put in a log.
+
+    The names of the files are confidential : never log them in clear.
+    The mask is the same for the same name inside one process, so
+    a log stays usable to follow a file."""
+    digest = hashlib.blake2b(str(name).encode('utf-8', 'surrogatepass'),
+        key=_MASK_KEY, digest_size=4).hexdigest()
+    return f'#{digest}'
+
+
+# --------------------------------------------------------------------------
+# Names of the members (S3)
+# --------------------------------------------------------------------------
+
+def _normalize_name(name):
+    """Return the canonical name of a member, or raise a ValueError.
+
+    A name is a relative posix path which can't leave the coffer. A leading
+    "/" is removed. The name is only a key in the coffer (the files in the
+    temporary directory have opaque names) but it is the path used when
+    the files are extracted."""
+    sname = str(name)
+    if sname == '':
+        raise ValueError("Invalid name: empty")
+    if '\x00' in sname:
+        raise ValueError("Invalid name: NUL character")
+    if sname[0] == '/':
+        sname = sname[1:]
+    if sname == '' or sname[0] == '/':
+        raise ValueError("Invalid name: absolute or empty")
+    norm = posixpath.normpath(sname)
+    if norm in ('.', '..') or norm.startswith(('../', '/')):
+        raise ValueError("Invalid name (outside of coffer)")
+    return norm
+
 class InsecureCofferWarning(UserWarning):
     """The coffer type used is for tests only : it must not protect real data.
 
@@ -33,61 +93,268 @@ class InsecureCofferWarning(UserWarning):
     ``warnings.simplefilter('ignore', InsecureCofferWarning)``."""
 
 
-class CofferInfo:
-    """A member of a coffer : its name in the coffer and its path in the clear temporary directory."""
+def _makedirs_private(path, mode=0o700):
+    """Create a directory and its missing parents with the rights 0700 (less if the umask wants it).
 
-    def __init__(self, name, store_path=None):
-        """A representation of the file in tmp"""
+    Doesn't touch the rights of the directories which already exist.
+    (os.umask is global to the process : not used here.)"""
+    path = os.path.abspath(path)
+    missing = []
+    current = path
+    while not os.path.isdir(current):
+        missing.append(current)
+        parent = os.path.dirname(current)
+        if parent == current:  # pragma: no cover
+            break
+        current = parent
+    for dirname in reversed(missing):
+        try:
+            os.mkdir(dirname, mode)
+        except FileExistsError:
+            if not os.path.isdir(dirname):
+                raise
+
+
+def _create_private(path):
+    """Open a new file for writing (binary) with the rights 0600, whatever the umask.
+
+    An existing file is truncated and its rights are restricted to 0600."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        if hasattr(os, 'fchmod'):
+            os.fchmod(fd, 0o600)
+        return os.fdopen(fd, 'wb')
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+class CofferInfo:
+    """A member of a coffer : its name in the coffer and its path in the clear temporary directory.
+
+    The name is the confidential part : it is never put in a ``repr`` (and so
+    never in a log). Use :func:`mask_name` to log it."""
+
+    def __init__(self, name, store_path=None, path=None):
+        """A representation of the file in tmp.
+
+        :param name: The name in the coffer (a relative path which can't leave the coffer).
+        :param store_path: The clear temporary directory of the coffer.
+        :param path: The real path of the file in tmp. The files of a coffer
+            have opaque names : this is given by the coffer. By default,
+            ``store_path/name`` (a standalone info, to give to a coffer).
+        """
         self.store_path = store_path
-        sname = str(name)
-        if sname == '':
-            raise ValueError("Invalid name: empty")
-        if sname[0] == '/':
-            self.name = sname[1:]
-        else:
-            self.name = sname
-        if self.name == '':
-            raise ValueError(f"Invalid name: {sname!r}")
-        if store_path is not None:
-            # Never escape the (clear) directory of the coffer
-            root = os.path.realpath(store_path)
-            target = os.path.realpath(os.path.join(store_path, self.name))
-            if os.path.commonpath([root, target]) != root or target == root:
-                raise ValueError(f"Invalid name (outside of coffer): {sname!r}")
+        self.name = _normalize_name(name)
         dirs = self.name.rsplit('/', 1)
-        if len(dirs) > 1 :
+        # Virtual : the place of the member if the coffer was extracted in store_path
+        if len(dirs) > 1:
             self.subdir = f'{dirs[0]}'
-            self.dirpath = os.path.join(self.store_path, self.subdir)
         else:
             self.subdir = None
-            self.dirpath = self.store_path
-        self.path = os.path.join(self.store_path, f'{self.name}')
+        if store_path is not None:
+            self.dirpath = store_path if self.subdir is None else os.path.join(store_path, self.subdir)
+            self.path = path if path is not None else os.path.join(store_path, self.name)
+        else:
+            self.dirpath = None
+            self.path = path
 
     @property
     def mtime(self):
         """The mtime of the file in tmp"""
-        if os.path.isfile(self.path):
+        if self.path is not None and os.path.isfile(self.path):
             return os.path.getmtime(self.path)
         return None
 
     @property
     def atime(self):
         """The atime of the file in tmp"""
-        if os.path.isfile(self.path):
+        if self.path is not None and os.path.isfile(self.path):
             return os.path.getatime(self.path)
         return None
 
     @property
     def filesize(self):
         """The size of the file in tmp"""
-        if os.path.isfile(self.path):
+        if self.path is not None and os.path.isfile(self.path):
             return os.path.getsize(self.path)
         return None
 
     def __repr__(self):
-        """A repr of the member (name only)"""
-        s = repr(self.name)
-        return '<CofferInfo ' + s[1:-1] + ' ' + hex(id(self)) + '>'
+        """A repr of the member : the name is masked (it must never be logged in clear)"""
+        return '<CofferInfo ' + mask_name(self.name) + ' ' + hex(id(self)) + '>'
+
+
+# --------------------------------------------------------------------------
+# The clear temporary directory (S1)
+# --------------------------------------------------------------------------
+
+CLEAR_DIR_PREFIX = '.coff_'
+"""Prefix of the clear temporary directories. Followed by the pid of the
+process and a random part (``.coff_<pid>_<random>``)."""
+
+TEMP_DIR_ENV = 'PYCOFFER_TMPDIR'
+"""Environment variable to choose the base of the clear temporary directories
+(a coffer bigger than the RAM available for tmpfs for example)."""
+
+_CLEAR_DIR_RE = re.compile(r'^' + re.escape(CLEAR_DIR_PREFIX) + r'(\d+)_[a-z0-9_]+$')
+
+
+def _usable_dir(path):
+    """True if path is a directory where we can create a private directory"""
+    return bool(path) and os.path.isdir(path) and os.access(path, os.W_OK | os.X_OK)
+
+
+def default_temp_dir():
+    """The base directory of the clear temporary directories.
+
+    In this order : the environment variable ``PYCOFFER_TMPDIR``, a directory
+    in RAM (``$XDG_RUNTIME_DIR`` : private to the user, or ``/dev/shm``) : the
+    clear data never touch a disk, and disappear when the machine stops (power
+    loss), then the default temporary directory of the system.
+
+    A directory in RAM is limited : if it is too small for your coffer, give
+    ``temp_dir`` to the coffer or set ``PYCOFFER_TMPDIR``."""
+    env = os.environ.get(TEMP_DIR_ENV)
+    if env:
+        if not _usable_dir(env):
+            raise OSError(f"{TEMP_DIR_ENV} is not a usable directory")
+        return env
+    if os.name == 'posix':
+        xdg = os.environ.get('XDG_RUNTIME_DIR')
+        if _usable_dir(xdg):
+            st = os.stat(xdg)
+            # Ours and private only
+            if st.st_uid == os.getuid() and not st.st_mode & 0o077:
+                return xdg
+        if _usable_dir('/dev/shm'):
+            return '/dev/shm'
+    return tempfile.gettempdir()
+
+
+def _lock_dir(path):
+    """Hold a lock on the directory while we use it : it tells the cleaner that
+    the directory is not an orphan. The kernel drops the lock when the process
+    dies, whatever the way (kill -9, power loss...), and it works across pid
+    namespaces (containers) and pid reuse.
+
+    :returns: the file descriptor holding the lock (None where it's not available)."""
+    if fcntl is None:  # pragma: no cover
+        return None
+    fd = os.open(path, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0))
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def _make_clear_dir(base):
+    """Create a private (0700) and locked directory in base.
+
+    :returns: (path, fd)"""
+    for _ in range(10):
+        path = tempfile.mkdtemp(prefix=f'{CLEAR_DIR_PREFIX}{os.getpid()}_', dir=base)
+        try:
+            return path, _lock_dir(path)
+        except OSError:
+            # A cleaner was faster than us (it removes only what it locked) : try again
+            shutil.rmtree(path, ignore_errors=True)
+    raise OSError("Can't create the temporary directory")  # pragma: no cover
+
+
+def clean_orphans(base=None):
+    """Remove the clear directories left by processes which are dead (kill -9, crash...).
+
+    Called each time a coffer is opened. Only the directories created by
+    this module (``.coff_<pid>_<random>``), owned by the user, and not locked
+    by a living process are removed. Nothing is done where ``fcntl`` is not
+    available (Windows).
+
+    :param base: The directory to clean. By default, :func:`default_temp_dir`.
+    :returns: The number of directories removed.
+    """
+    if fcntl is None:  # pragma: no cover
+        return 0
+    if base is None:
+        base = default_temp_dir()
+    removed = 0
+    uid = os.getuid()
+    try:
+        entries = list(os.scandir(base))
+    except OSError:
+        return 0
+    for entry in entries:
+        if _CLEAR_DIR_RE.match(entry.name) is None:
+            continue
+        try:
+            st = entry.stat(follow_symlinks=False)
+            if not stat.S_ISDIR(st.st_mode) or st.st_uid != uid:
+                continue
+            fd = os.open(entry.path, os.O_RDONLY | getattr(os, 'O_DIRECTORY', 0) | getattr(os, 'O_NOFOLLOW', 0))
+        except OSError:
+            continue
+        try:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                # Held by a living process
+                continue
+            shutil.rmtree(entry.path, ignore_errors=True)
+            removed += 1
+            log.debug("Orphan clear directory removed")
+        finally:
+            os.close(fd)
+    return removed
+
+
+# The clear directories of this process : wiped at exit and on SIGTERM/SIGHUP.
+# {path: pid}. The pid protects the parent of a fork from the atexit of its child.
+_open_dirs = {}
+_open_dirs_lock = threading.Lock()
+_handled_signals = set()
+
+
+def _wipe_open_dirs():
+    """Remove all the clear directories of this process (atexit, signals).
+
+    No lock here (it can be called by a signal handler)."""
+    pid = os.getpid()
+    for path, owner in list(_open_dirs.items()):
+        if owner == pid:
+            shutil.rmtree(path, ignore_errors=True)
+
+
+atexit.register(_wipe_open_dirs)
+
+
+def _on_signal(signum, frame):
+    """Wipe the clear data, then die as the signal wanted"""
+    _wipe_open_dirs()
+    signal.signal(signum, signal.SIG_DFL)
+    os.kill(os.getpid(), signum)
+
+
+def _install_signal_handlers():
+    """Wipe the clear data on SIGTERM and SIGHUP.
+
+    Only from the main thread, and only if the application didn't install its
+    own handler (the default one kills the process without any cleanup).
+    SIGINT is not touched : it raises KeyboardInterrupt, which is handled."""
+    if threading.current_thread() is not threading.main_thread():
+        return
+    for name in ('SIGTERM', 'SIGHUP'):
+        sig = getattr(signal, name, None)
+        if sig is None or sig in _handled_signals:
+            continue
+        try:
+            if signal.getsignal(sig) is signal.SIG_DFL:
+                signal.signal(sig, _on_signal)
+        except (ValueError, OSError):  # pragma: no cover
+            continue
+        _handled_signals.add(sig)
+
 
 
 class Coffer:
@@ -108,7 +375,8 @@ class Coffer:
             auto_flush=True, backup=None,
             secure_open=None, secure_params=None,
             container_class=None, container_params=None,
-            lock_timeout=1, lock_type='rw', temp_dir=None, **kwargs):
+            lock_timeout=1, lock_type='rw', temp_dir=None,
+            commit_on_error=False, **kwargs):
         """Constructor for the Coffer class.
 
         At least one of fileobj and filename must be given a
@@ -153,6 +421,22 @@ class Coffer:
         The lock is creating when opening coffer and release when closing.
         In write mode, this is the same, except that this happen only in write mode.
         No lock in read mode.
+
+        The clear files are in a private directory of ``temp_dir``. By default
+        this is in RAM (see :func:`default_temp_dir`). The names of the files in
+        this directory are opaque (random) : names are only in the memory of the
+        process. The sizes of the files are still visible. If the process dies
+        without cleaning (kill -9, power loss), the directory is removed the next
+        time a coffer is opened in the same ``temp_dir`` (see :func:`clean_orphans`).
+
+        By default, if an exception is raised inside the ``with`` block, the changes
+        which are not yet written in the coffer file are **discarded** : the coffer
+        is closed without being written (``commit_on_error=False``).
+        Changes already written are NOT rolled back : with ``auto_flush=True``
+        (the default of CofferBank) each change is written when it's made,
+        and ``flush()`` writes all. Give ``commit_on_error=True`` to write
+        the coffer even if the block fails (the old behavior).
+        Calling ``close()`` yourself always writes.
         """
         if self.insecure_warning is not None:
             warnings.warn(self.insecure_warning, InsecureCofferWarning, stacklevel=3)
@@ -201,6 +485,13 @@ class Coffer:
         self.dirctime = None
         self.dirmtime = None
         self.temp_dir = temp_dir
+        self.commit_on_error = commit_on_error
+        # name of the member -> opaque name of its file in the clear directory
+        self._names = {}
+        # directory of a member -> number of members below (to refuse a file named as a directory)
+        self._dirs = {}
+        self._dirfd = None
+        self._owner_pid = None
 
     def __repr__(self):
         """A repr of the store"""
@@ -277,8 +568,11 @@ class Coffer:
         return self.open()
 
     def __exit__(self, type, value, traceback):
-        """Exit context manager"""
-        self.close()
+        """Exit context manager.
+
+        If the block raised an exception, the coffer is closed without writing
+        what was not yet written (unless ``commit_on_error``)."""
+        self.close(commit=(type is None or self.commit_on_error is True))
 
     def crypt_open(self, filename, mode='r', **kwargs):
         """Return an encrypting open function, to encrypt external files for example.
@@ -297,30 +591,79 @@ class Coffer:
         if self.dirpath is not None:
             raise io.UnsupportedOperation("Coffer already open")
         dirpath = None
+        dirfd = None
         acquired = False
         try:
             self._flock_acquire()
             acquired = True
-            dirpath = tempfile.mkdtemp(prefix=".coff_", dir=self.temp_dir)
+            base = self.temp_dir if self.temp_dir is not None else default_temp_dir()
+            # Clear data left by a process which died
+            clean_orphans(base)
+            dirpath, dirfd = _make_clear_dir(base)
+            with _open_dirs_lock:
+                _open_dirs[dirpath] = os.getpid()
+            _install_signal_handlers()
+            self._names = {}
+            self._dirs = {}
             if file_exists and self.mode != WRITE:
-                # The containers of cofferfile/aesfile/naclfile/... use the
-                # safe 'data' extraction filter by default
                 with self.container_class(self.filename, mode='rb', fileobj=self.fileobj,
                     **self.container_params,
                 ) as tff:
-                    tff.extractall(dirpath)
+                    self._load_container(dirpath, tff)
         except BaseException:
             # Wrong key, corrupted file, lock timeout, ... : don't leave
             # clear data in tmp nor a lock behind us
             if dirpath is not None:
                 shutil.rmtree(dirpath, ignore_errors=True)
+                with _open_dirs_lock:
+                    _open_dirs.pop(dirpath, None)
+            if dirfd is not None:
+                os.close(dirfd)
+            self._names = {}
+            self._dirs = {}
             if acquired:
                 # Never touch the lock of someone else (timeout)
                 self._flock_release_safe()
             raise
         self.dirpath = dirpath
+        self._dirfd = dirfd
+        self._owner_pid = os.getpid()
         self.dirctime = self.dirmtime = time.time_ns()
         return self
+
+    def _new_opaque(self):
+        """A new opaque name for a file in the clear directory"""
+        return secrets.token_hex(16)
+
+    def _load_container(self, dirpath, tff):
+        """Extract the members of the container in the clear directory, with opaque names.
+
+        Only regular files are accepted (a hostile coffer could contain links or
+        devices) : the mode, owner, ... of the members are ignored. The names
+        are only keys here : the files can't be written outside of dirpath."""
+        for member in tff:
+            if member.isdir():
+                continue
+            if not member.isreg():
+                raise tarfile.TarError("Unsupported member type in coffer (only files are allowed)")
+            name = _normalize_name(member.name)
+            self._check_tree(name)
+            if name in self._names:
+                # The last one wins, as when extracting a tar
+                os.remove(os.path.join(dirpath, self._names[name]))
+                self._unregister(name)
+            opaque = self._new_opaque()
+            path = os.path.join(dirpath, opaque)
+            src = tff.extractfile(member)
+            fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, 'wb') as dst:
+                shutil.copyfileobj(src, dst, CHUNK_SIZE)
+            try:
+                os.utime(path, (member.mtime, member.mtime))
+            except (OverflowError, OSError, ValueError):
+                pass
+            self._names[name] = opaque
+            self._add_dirs(name)
 
     def _write_container(self, filename, fileobj):
         """Write all the members in a new container"""
@@ -384,32 +727,127 @@ class Coffer:
         self.dirctime = self.dirmtime = time.time_ns()
 
     def getmembers(self):
-        """Get members or the store"""
+        """Get members or the store (sorted by name)"""
+        self._check_not_closed()
         members = []
-        for root, dirs, files in os.walk(self.dirpath):
-            for fname in files:
-                aname = os.path.join( root[len(self.dirpath):], fname )
-                members.append(CofferInfo(aname, store_path=self.dirpath))
-        log.debug("Get members : %s", members)
+        for name in sorted(self._names):
+            info = CofferInfo(name, store_path=self.dirpath, path=os.path.join(self.dirpath, self._names[name]))
+            if os.path.isfile(info.path):
+                members.append(info)
+        # Never log the names
+        log.debug("Get members : %d", len(members))
 
         return members
 
-    def close(self):
-        """Close the store. If file is open for writing, the store is rewriting"""
+    # ----------------------------------------------------------------------
+    # The index of the names : the files in the clear directory are opaque
+    # ----------------------------------------------------------------------
+
+    def _info(self, arcname):
+        """The :class:`CofferInfo` of a member, from its name or from another info.
+
+        Its path is the opaque path of the file in the clear directory. If the
+        member doesn't exist, this is the path where it would be created
+        (the member exists only when :meth:`_register` is called).
+
+        The path of an info given by the caller is never used : it doesn't
+        know the opaque names, and it must not be trusted."""
+        self._check_not_closed()
+        name = _normalize_name(arcname.name if isinstance(arcname, CofferInfo) else arcname)
+        opaque = self._names.get(name)
+        if opaque is None:
+            opaque = self._new_opaque()
+        return CofferInfo(name, store_path=self.dirpath, path=os.path.join(self.dirpath, opaque))
+
+    def _exists(self, finfo):
+        """True if the member exists in the coffer"""
+        return finfo.name in self._names and os.path.isfile(finfo.path)
+
+    def _check_tree(self, name):
+        """A file can't have the name of a directory, nor be in a file"""
+        if name in self._names:
+            return
+        if name in self._dirs:
+            raise IsADirectoryError(errno.EISDIR, os.strerror(errno.EISDIR))
+        parts = name.split('/')
+        for i in range(1, len(parts)):
+            if '/'.join(parts[:i]) in self._names:
+                raise NotADirectoryError(errno.ENOTDIR, os.strerror(errno.ENOTDIR))
+
+    def _add_dirs(self, name):
+        parts = name.split('/')
+        for i in range(1, len(parts)):
+            d = '/'.join(parts[:i])
+            self._dirs[d] = self._dirs.get(d, 0) + 1
+
+    def _register(self, finfo):
+        """The file of finfo exists (it has been created) : the member is in the coffer"""
+        if finfo.name not in self._names:
+            self._names[finfo.name] = os.path.basename(finfo.path)
+            self._add_dirs(finfo.name)
+
+    def _unregister(self, name):
+        """The member is not in the coffer anymore"""
+        if self._names.pop(name, None) is None:
+            return
+        parts = name.split('/')
+        for i in range(1, len(parts)):
+            d = '/'.join(parts[:i])
+            n = self._dirs.get(d, 0) - 1
+            if n > 0:
+                self._dirs[d] = n
+            else:
+                self._dirs.pop(d, None)
+
+    def _copy_in(self, source, finfo):
+        """Copy the external file source in the coffer (without lock and flush)"""
+        self._check_can_write()
+        self._check_tree(finfo.name)
+        mtime = os.path.getmtime(source)
+        atime = os.path.getatime(source)
+        with _open(source, 'rb') as ff, self.secure_open(finfo.path, mode='wb', **self._secure_kwargs('wb')) as sf:
+            self._register(finfo)
+            sf.write(ff.read())
+        os.utime(finfo.path, (atime, mtime))
+
+    def close(self, commit=True):
+        """Close the store. If file is open for writing, the store is rewriting.
+
+        :param commit: If False, the coffer file is not written : what was not
+            yet written (or flushed) is lost. Used when leaving a ``with`` block by an exception."""
         if self.dirpath is None:
             # Already closed : like files, close is idempotent
             return
+        if self._owner_pid != os.getpid():
+            # We are a forked child : the clear directory, the lock and the
+            # coffer belong to the parent. Forget them without touching anything.
+            if self._dirfd is not None:
+                os.close(self._dirfd)
+                self._dirfd = None
+            self.dirpath = None
+            self.dirctime = None
+            self.dirmtime = None
+            self._names = {}
+            self._dirs = {}
+            return
         try:
-            if self.writable:
+            if commit is True and self.writable:
                 with self._lock:
                     self._write_store()
         finally:
             # Whatever happens (ie a full disk when writing), the clear
             # directory is removed and the lock released
             shutil.rmtree(self.dirpath, ignore_errors=True)
+            with _open_dirs_lock:
+                _open_dirs.pop(self.dirpath, None)
+            if self._dirfd is not None:
+                os.close(self._dirfd)
+                self._dirfd = None
             self.dirpath = None
             self.dirctime = None
             self.dirmtime = None
+            self._names = {}
+            self._dirs = {}
             self._flock_release_safe()
 
     def flush(self, force=True):
@@ -428,25 +866,30 @@ class Coffer:
         """Return a file descriptor on arcname"""
         fffile = None
         with self._lock:
-            if isinstance(arcname, CofferInfo):
-                finfo = arcname
-            else:
-                finfo = CofferInfo(arcname, store_path=self.dirpath)
+            finfo = self._info(arcname)
+            writing = mode.startswith(('w', 'a', 'x'))
+            exists = self._exists(finfo)
+            if writing:
+                if exists is True and mode.startswith('x'):
+                    raise FileExistsError(errno.EEXIST, os.strerror(errno.EEXIST))
+                self._check_tree(finfo.name)
+            elif exists is False:
+                raise FileNotFoundError(errno.ENOENT, 'No such file in coffer')
             try:
-                if finfo.subdir is not None:
-                    os.makedirs(os.path.join(self.dirpath, finfo.subdir), exist_ok=True)
                 fffile = ffile = self.secure_open(finfo.path, mode=mode, encoding=encoding, **self._secure_kwargs(mode))
+                if writing:
+                    self._register(finfo)
                 yield ffile
                 ffile.close()
                 ffile = None
-                if mode.startswith(('w', 'a', 'x')):
+                if writing:
                     self.dirmtime = time.time_ns()
             finally:
                 if fffile is not None:
                     fffile.close()
                     fffile = None
 
-            if self.auto_flush is True and mode.startswith(('w', 'a', 'x')):
+            if self.auto_flush is True and writing:
                 self._flush()
 
     def add(self, filename, arcname=None, replace=True):
@@ -466,20 +909,18 @@ class Coffer:
                         else:
                             aname = os.path.join(arcname, rel, fname)
                         sname = os.path.join(root, fname)
-                        infos.append((sname, CofferInfo(aname, store_path=self.dirpath)))
+                        infos.append((sname, self._info(aname)))
             else:
                 if arcname is None:
                     arcname = os.path.basename(filename)
-                if isinstance(arcname, CofferInfo):
-                    infos.append((filename, arcname))
-                else:
-                    infos.append((filename, CofferInfo(arcname, store_path=self.dirpath)))
+                infos.append((filename, self._info(arcname)))
 
-            log.debug("Add file(s) to coffer : %s", infos)
+            # Never log the names
+            log.debug("Add file(s) to coffer : %d", len(infos))
 
             for fname, finfo in infos:
 
-                file_exists = os.path.isfile(finfo.path)
+                file_exists = self._exists(finfo)
 
                 if file_exists is True and replace is False:
                     raise FileExistsError(f'File already exists {self.filename}')
@@ -487,16 +928,7 @@ class Coffer:
                 if file_exists is True:
                     self.delete_raw(arcinfo=finfo)
 
-                if finfo.subdir is not None:
-                    os.makedirs(os.path.join(self.dirpath, finfo.subdir), exist_ok=True)
-
-                mtime = os.path.getmtime(fname)
-                atime = os.path.getatime(fname)
-
-                with _open(fname, 'rb') as ff, self.secure_open(finfo.path, mode='wb', **self._secure_kwargs('wb')) as sf:
-                    sf.write(ff.read())
-
-                os.utime(finfo.path, (atime, mtime))
+                self._copy_in(fname, finfo)
 
             self.dirmtime = time.time_ns()
 
@@ -504,18 +936,27 @@ class Coffer:
                 self._flush()
 
     def extractall(self, path='.', members=None):
-        """Extract all files (or only members) to path"""
+        """Extract all files (or only members) to path.
+
+        The files are created with the rights 0600 (and the new directories
+        with 0700) : decrypted data are not readable by the other users,
+        whatever the umask."""
         with self._lock:
             self._check_can_read()
-            os.makedirs(path, exist_ok=True)
             if members is None:
                 members = self.getmembers()
+            else:
+                members = [self._info(member) for member in members]
+                for member in members:
+                    if not self._exists(member):
+                        raise FileNotFoundError(errno.ENOENT, 'No such file in coffer')
+            _makedirs_private(path)
             for member in members:
                 if member.subdir is not None:
-                    os.makedirs(os.path.join(path, member.subdir), exist_ok=True)
+                    _makedirs_private(os.path.join(path, member.subdir))
 
                 with self.secure_open(member.path, mode='rb', **self._secure_kwargs('rb')) as fin, \
-                        _open(os.path.join(path, member.name), mode='wb') as fout:
+                        _create_private(os.path.join(path, member.name)) as fout:
                     fout.write(fin.read())
 
                 mtime = os.path.getmtime(member.path)
@@ -523,27 +964,23 @@ class Coffer:
                 os.utime(os.path.join(path, member.name), (atime, mtime))
 
     def extract(self, arcname, path='.'):
-        """Extract arcname to path"""
-        if isinstance(arcname, CofferInfo):
-            finfo = arcname
-        else:
-            finfo = CofferInfo(arcname, store_path=self.dirpath)
-        self.extractall(path=path, members=[finfo])
+        """Extract arcname to path (see :meth:`extractall` for the rights)"""
+        self.extractall(path=path, members=[self._info(arcname)])
 
     def delete_raw(self, arcinfo=None):
         """Delete file in store without lock"""
         self._check_can_write()
-        os.remove(arcinfo.path)
+        finfo = self._info(arcinfo)
+        if not self._exists(finfo):
+            raise FileNotFoundError(errno.ENOENT, 'No such file in coffer')
+        os.remove(finfo.path)
+        self._unregister(finfo.name)
         self.dirmtime = time.time_ns()
 
     def delete(self, arcname=None):
         """Delete file in store"""
         with self._lock:
-            if isinstance(arcname, CofferInfo):
-                finfo = arcname
-            else:
-                finfo = CofferInfo(arcname, store_path=self.dirpath)
-            self.delete_raw(arcinfo=finfo)
+            self.delete_raw(arcinfo=arcname)
 
             if self.auto_flush is True:
                 self._flush()
@@ -620,19 +1057,15 @@ class Coffer:
         be loaded back by :meth:`pickle_load`, as long as it only contains
         builtin types, ``datetime``, ``OrderedDict``, ``Decimal`` and the
         classes given in ``allowed`` when loading."""
-        if isinstance(arcname, CofferInfo):
-            finfo = arcname
-        else:
-            finfo = CofferInfo(arcname, store_path=self.dirpath)
         with self._lock:
-            self._pickle_dump(data, arcinfo=finfo)
+            self._pickle_dump(data, arcinfo=self._info(arcname))
 
     def _pickle_dump(self, data, arcinfo=None):
         """Dump pickle to coffer without lock"""
-        if arcinfo.subdir is not None:
-            os.makedirs(os.path.join(self.dirpath, arcinfo.subdir), exist_ok=True)
-
+        arcinfo = self._info(arcinfo)
+        self._check_tree(arcinfo.name)
         with self.secure_open(arcinfo.path, mode='wb', **self._secure_kwargs('wb')) as f:
+            self._register(arcinfo)
             safepickle.dump(data, f)
 
         self.dirmtime = time.time_ns()
@@ -648,16 +1081,13 @@ class Coffer:
         :param arcname: The name in the coffer.
         :param allowed: A list of classes which can be loaded (your own data classes).
         """
-        if isinstance(arcname, CofferInfo):
-            finfo = arcname
-        else:
-            finfo = CofferInfo(arcname, store_path=self.dirpath)
         with self._lock:
-            return self._pickle_load(arcinfo=finfo, allowed=allowed)
+            return self._pickle_load(arcinfo=self._info(arcname), allowed=allowed)
 
     def _pickle_load(self, arcinfo=None, allowed=()):
         """Load pickle from coffer without lock"""
-        if os.path.isfile(arcinfo.path) is False:
+        arcinfo = self._info(arcinfo)
+        if self._exists(arcinfo) is False:
             return None
         with self.secure_open(arcinfo.path, mode='rb', **self._secure_kwargs('rb')) as f:
             return safepickle.load(f, allowed=allowed)
@@ -690,8 +1120,8 @@ class Coffer:
             with self._lock:
                 # These plugins have access to a pickle storage, restricted to
                 # the classes they declare (a coffer can be hostile)
-                finfo = CofferInfo(plg.arcname, store_path=self.dirpath)
-                if os.path.isfile(finfo.path) is True:
+                finfo = self._info(plg.arcname)
+                if self._exists(finfo) is True:
                     plg.store_load(self._pickle_load(finfo, allowed=plg.store_allowed()))
 
                 yield plg

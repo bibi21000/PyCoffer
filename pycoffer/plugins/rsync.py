@@ -10,7 +10,6 @@ import time
 
 from cofferfile.decorator import reify
 
-from .. import CofferInfo
 from . import CliInterface, CofferPlugin
 
 log = logging.getLogger( __name__ )
@@ -44,20 +43,18 @@ class Rsync(CofferPlugin, CliInterface):
                     else:
                         aname = os.path.join(target, rel, fname)
                     sname = os.path.join(root, fname)
-                    infos.append((sname, CofferInfo(aname, store_path=self.coffer_file.dirpath)))
+                    infos.append((sname, self.coffer_file._info(aname)))
         else:
             if target is None:
                 target = os.path.basename(source)
-            if isinstance(target, CofferInfo):
-                infos.append((source, target))
-            else:
-                infos.append((source, CofferInfo(target, store_path=self.coffer_file.dirpath)))
+            infos.append((source, self.coffer_file._info(target)))
 
-        log.debug("Add file(s) to coffer : %s", infos)
+        # Never log the names
+        log.debug("Add file(s) to coffer : %d", len(infos))
 
         for fname, finfo in infos:
 
-            file_exists = os.path.isfile(finfo.path)
+            file_exists = self.coffer_file._exists(finfo)
 
             if file_exists is True:
                 if os.path.getmtime(fname) <= finfo.mtime:
@@ -71,16 +68,7 @@ class Rsync(CofferPlugin, CliInterface):
                         self.coffer_file.delete_raw(arcinfo=finfo)
 
             if dry is False:
-                if finfo.subdir is not None:
-                    os.makedirs(os.path.join(self.coffer_file.dirpath, finfo.subdir), exist_ok=True)
-
-                mtime = os.path.getmtime(fname)
-                atime = os.path.getatime(fname)
-
-                with open(fname, 'rb') as ff, self.coffer_file.secure_open(finfo.path, mode='wb', **self.coffer_file.secure_params) as sf:
-                    sf.write(ff.read())
-
-                os.utime(finfo.path, (atime, mtime))
+                self.coffer_file._copy_in(fname, finfo)
 
                 self._modified = True
 

@@ -4,6 +4,8 @@
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
+import os
+
 from cofferfile.decorator import reify
 
 from . import CliInterface, OtherPlugin
@@ -30,6 +32,10 @@ class Crypt(OtherPlugin, CliInterface):
 
     def decrypt(self, source, target):
         """Decrypt source in target"""
-        with open(target, "wb") as tgt, self.crypt_open(source, 'rb') as src:
+        # The decrypted file is private (0600), whatever the umask
+        fd = os.open(target, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if hasattr(os, 'fchmod'):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "wb") as tgt, self.crypt_open(source, 'rb') as src:
             tgt.write(src.read())
 

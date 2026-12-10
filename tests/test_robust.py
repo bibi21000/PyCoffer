@@ -221,12 +221,19 @@ def test_name_absolute_is_relative(random_path):
     with CofferNull(fname, mode='w') as ff:
         ff.write(b'a', '/abs/file.data')
         assert [m.name for m in ff.getmembers()] == ['abs/file.data']
+        # A standalone info doesn't know the opaque files of the coffer (S3)
         info = CofferInfo('/abs/file.data', store_path=ff.dirpath)
+        assert info.name == 'abs/file.data'
+        assert info.subdir == 'abs'
+        # The member of the coffer does
+        info = ff.getmembers()[0]
         assert info.subdir == 'abs'
         assert info.filesize == 1
         assert info.mtime is not None
         assert info.atime is not None
-        assert repr(info).startswith('<CofferInfo abs/file.data')
+        # The name is never in the repr (S5)
+        assert repr(info).startswith('<CofferInfo')
+        assert 'file.data' not in repr(info)
 
 
 def test_info_missing_file(random_path):
@@ -780,8 +787,9 @@ def test_rsync_directory_and_trailing_slash(random_path):
             assert len(ret) == 3
 
         # newer source files are found
-        past = os.path.getmtime(os.path.join(ff.dirpath, 'dst/a.txt')) - 100
-        os.utime(os.path.join(ff.dirpath, 'dst/a.txt'), (past, past))
+        dst_a = [m for m in ff.getmembers() if m.name == 'dst/a.txt'][0].path
+        past = os.path.getmtime(dst_a) - 100
+        os.utime(dst_a, (past, past))
         with ff.plugin('rsync') as plg:
             ret = plg.rsync(src, 'dst', dry=True)
             assert any(r.startswith('found dst/a.txt') for r in ret)
