@@ -20,13 +20,18 @@ import logging
 import tarfile
 import subprocess
 import sys
+import time
+
+from types import SimpleNamespace
 
 import pytest
 from click.testing import CliRunner
 
 from cofferfile import read_format_info, META_SIZE
 from cofferfile.zstd import ZstdTarFile
-from pycoffer import CofferInfo, main_cli
+from cofferfile import CURRENT_FORMAT_VERSION
+
+from pycoffer import CofferInfo, LegacyFormatError, UpgradeReport, main_cli, read_format_info
 from pycoffer.coffers.bank import CofferBank
 from pycoffer.coffers.market import CofferMarket
 from pycoffer.coffers.null import CofferNull
@@ -716,37 +721,42 @@ def test_file_names_are_not_logged(random_path, caplog):
     assert MARKER_NAME not in caplog.text
 
 
-@pytest.mark.xfail(strict=True, reason="S6: the configuration file (with the keys) is not required to be 600")
-def test_gap_config_with_loose_rights_is_refused(coffer_conf):
-    os.chmod(coffer_conf, 0o644)
+@pytest.mark.parametrize('mode', [0o644, 0o640, 0o604, 0o660, 0o666, 0o755])
+def test_config_with_loose_rights_is_refused(coffer_conf, mode):
+    """S6 : the keys are never read from a file the group or the others can access"""
+    os.chmod(coffer_conf, mode)
     from pycoffer import main_lib
-    with pytest.raises(PermissionError):
+    with pytest.raises(PermissionError) as exc:
         main_lib.open_coffer(coffer_conf, 'test', 'w')
+    assert 'chmod 600' in str(exc.value)
 
 
-@pytest.mark.xfail(strict=True, reason="S7: allow_legacy of the dependencies can't be disabled from pycoffer")
-def test_gap_legacy_format_can_be_refused(random_path):
-    fname = os.path.join(random_path, 'legacy.coffer')
-    keys = CofferStore.gen_params()
-    with CofferStore(fname, mode='w', **keys):
+@pytest.mark.parametrize('mode', [0o600, 0o400])
+def test_config_private_is_accepted(coffer_conf, mode):
+    os.chmod(coffer_conf, mode)
+    from pycoffer import main_lib
+    with main_lib.open_coffer(coffer_conf, 'test', 'w'):
         pass
-    with CofferStore(fname, mode='r', allow_legacy=False, **keys):
-        pass
-    CofferStore.gen_params()  # pragma: no cover
-    raise AssertionError('allow_legacy is silently ignored')  # pragma: no cover
 
 
-@pytest.mark.xfail(strict=True, reason="S8: --password is read from the command line (ps, shell history)")
-def test_gap_cli_password_is_prompted_and_hidden():
-    from pycoffer.plugins import password_cli
-    opt = [p for p in password_cli.password.commands['add'].params if p.name == 'password'][0]
-    assert opt.prompt is not None and opt.hide_input is True
+def test_config_loose_rights_refused_before_keys_are_read(coffer_conf, monkeypatch):
+    from pycoffer.config import Config
+    os.chmod(coffer_conf, 0o644)
+    loaded = []
+    monkeypatch.setattr('pycoffer.config.entry_points', lambda **kw: loaded.append(kw) or [])
+    with pytest.raises(PermissionError):
+        Config(coffer_conf).coffer('test')
+    assert loaded == []                    # nothing was resolved
+    # the explicit opt-out of the tests / of the people who know
+    Config(coffer_conf, chkmode=False)
+    assert Config(coffer_conf, chkmode=False).chkmode is False
 
 
-@pytest.mark.xfail(strict=True, reason="S9: 'generate' prints the keys on stdout; no way to write a 600 file")
-def test_gap_generate_can_write_a_private_file(random_path):
-    names = [p.name for p in main_cli.generate.params]
-    assert 'output' in names
+def test_cli_refuses_loose_config(coffer_conf):
+    os.chmod(coffer_conf, 0o644)
+    result = CliRunner().invoke(main_cli.ls, ['--conf', coffer_conf, '--coffer', 'test'])
+    assert result.exit_code != 0
+    assert isinstance(result.exception, PermissionError)
 
 
 def test_exception_does_not_commit_partial_changes(random_path):
@@ -1216,3 +1226,539 @@ def test_decrypt_plugin_output_is_private(random_path):
         os.umask(old)
     assert Path(dec).read_bytes() == MARKER
     assert perms(dec) == 0o600
+
+
+# --------------------------------------------------------------------------
+# S8 : the password is not on the command line
+# --------------------------------------------------------------------------
+
+def _pwd_cli():
+    from types import SimpleNamespace
+
+    from pycoffer.plugins import password_cli
+    return SimpleNamespace(**password_cli.password.commands)
+
+
+def _stored_password(coffer_conf, name='n', owner='o'):
+    from pycoffer import main_lib
+    with main_lib.open_coffer(coffer_conf, 'test', 'r') as ff, ff.plugin('password') as plg:
+        return plg.get((owner, name)).password
+
+
+def test_cli_password_is_prompted_and_hidden():
+    opt = [p for p in _pwd_cli().add.params if p.name == 'password'][0]
+    assert opt.prompt is not None and opt.hide_input is True and opt.confirmation_prompt is True
+
+
+def test_cli_password_prompted_is_stored_and_never_echoed(coffer_conf):
+    base = ['--conf', coffer_conf, '--coffer', 'test', '--name', 'n', '--owner', 'o']
+    result = CliRunner().invoke(_pwd_cli().add, base, input='s3cret-prompted\ns3cret-prompted\n')
+    assert result.exit_code == 0, result.output
+    assert 's3cret-prompted' not in result.output          # hidden
+    assert 'Warning' not in result.output                  # nothing on the command line to warn about
+    assert _stored_password(coffer_conf) == 's3cret-prompted'
+
+
+def test_cli_password_confirmation_mismatch_stores_nothing(coffer_conf):
+    base = ['--conf', coffer_conf, '--coffer', 'test', '--name', 'n', '--owner', 'o']
+    result = CliRunner().invoke(_pwd_cli().add, base, input='one\ntwo\n' * 5)
+    assert result.exit_code != 0
+    with pytest.raises(Exception):
+        _stored_password(coffer_conf)
+
+
+def test_cli_password_on_command_line_still_works_but_warns(coffer_conf):
+    base = ['--conf', coffer_conf, '--coffer', 'test', '--name', 'n', '--owner', 'o']
+    result = CliRunner().invoke(_pwd_cli().add, base + ['--password', 'cmdline-pw'])
+    assert result.exit_code == 0, result.output
+    assert 'visible in the process list' in result.output
+    assert _stored_password(coffer_conf) == 'cmdline-pw'
+
+
+class _FakeClipboard:
+    def __init__(self, content=''):
+        self.content = content
+        self.history = []
+
+    def copy(self, text):
+        self.content = text
+        self.history.append(text)
+
+    def paste(self):
+        return self.content
+
+
+@pytest.fixture
+def clip_env(coffer_conf, monkeypatch):
+    """A coffer with a password, a fake clipboard and a fake sleep"""
+    base = ['--conf', coffer_conf, '--coffer', 'test', '--name', 'n', '--owner', 'o']
+    result = CliRunner().invoke(_pwd_cli().add, base + ['--password', 'clip-secret'])
+    assert result.exit_code == 0, result.output
+    board = _FakeClipboard()
+    monkeypatch.setitem(sys.modules, 'pyperclip', board)
+    sleeps = []
+    monkeypatch.setattr('pycoffer.plugins.password_cli.time.sleep', sleeps.append)
+    from pycoffer.config import Config
+    return SimpleNamespace(base=base, board=board, sleeps=sleeps,
+        lock=Config(coffer_conf).coffer('test')['location'] + '.lock')
+
+
+def test_clip_clears_the_clipboard_after_the_delay(clip_env):
+    result = CliRunner().invoke(_pwd_cli().clip, clip_env.base + ['--clear-after', '7'])
+    assert result.exit_code == 0, result.output
+    assert clip_env.sleeps == [7]
+    assert clip_env.board.history == ['clip-secret', '']
+    assert clip_env.board.content == ''
+
+
+def test_clip_default_delay_is_30_seconds(clip_env):
+    CliRunner().invoke(_pwd_cli().clip, clip_env.base)
+    assert clip_env.sleeps == [30]
+
+
+def test_clip_zero_keeps_the_clipboard(clip_env):
+    result = CliRunner().invoke(_pwd_cli().clip, clip_env.base + ['--clear-after', '0'])
+    assert result.exit_code == 0
+    assert clip_env.sleeps == []
+    assert clip_env.board.content == 'clip-secret'
+
+
+def test_clip_does_not_erase_something_else_the_user_copied(clip_env, monkeypatch):
+    monkeypatch.setattr('pycoffer.plugins.password_cli.time.sleep',
+        lambda n: clip_env.board.copy('something else'))
+    CliRunner().invoke(_pwd_cli().clip, clip_env.base + ['--clear-after', '5'])
+    assert clip_env.board.content == 'something else'
+
+
+def test_clip_ctrl_c_clears_at_once(clip_env, monkeypatch):
+    def interrupted(n):
+        raise KeyboardInterrupt
+    monkeypatch.setattr('pycoffer.plugins.password_cli.time.sleep', interrupted)
+    result = CliRunner().invoke(_pwd_cli().clip, clip_env.base)
+    assert result.exit_code == 0
+    assert clip_env.board.content == ''
+
+
+def test_clip_clears_even_if_it_cannot_read_the_clipboard(clip_env, monkeypatch):
+    def broken():
+        raise RuntimeError('no clipboard tool')
+    monkeypatch.setattr(clip_env.board, 'paste', broken)
+    CliRunner().invoke(_pwd_cli().clip, clip_env.base + ['--clear-after', '3'])
+    assert clip_env.board.content == ''
+
+
+def test_clip_does_not_hold_the_coffer_while_waiting(clip_env, monkeypatch):
+    seen = []
+    monkeypatch.setattr('pycoffer.plugins.password_cli.time.sleep',
+        lambda n: seen.append(os.path.exists(clip_env.lock)))
+    CliRunner().invoke(_pwd_cli().clip, clip_env.base + ['--clear-after', '3'])
+    assert seen == [False]
+
+
+def test_clip_and_show_do_not_rewrite_the_coffer(clip_env, coffer_conf):
+    from pycoffer.config import Config
+    path = Config(coffer_conf).coffer('test')['location']
+    before = Path(path).read_bytes()
+    CliRunner().invoke(_pwd_cli().clip, clip_env.base + ['--clear-after', '0'])
+    CliRunner().invoke(_pwd_cli().show, clip_env.base)
+    assert Path(path).read_bytes() == before
+
+
+# --------------------------------------------------------------------------
+# S9 : generate writes a private file
+# --------------------------------------------------------------------------
+
+def _generate(*args):
+    return CliRunner().invoke(main_cli.generate, ['--coffer', 'new', '--type', 'bank', '--location', '/tmp/x', *args])
+
+
+def test_generate_can_write_a_private_file(random_path):
+    assert 'output' in [p.name for p in main_cli.generate.params]
+    out = os.path.join(random_path, 'rc')
+    old = os.umask(0o000)
+    try:
+        result = _generate('--output', out)
+    finally:
+        os.umask(old)
+    assert result.exit_code == 0, result.output
+    assert perms(out) == 0o600
+    assert 'coffer_key' in Path(out).read_text()
+    # no key on the terminal
+    assert 'coffer_key' not in result.output and 'secure_key' not in result.output
+
+
+def test_generate_without_output_still_prints():
+    result = _generate()
+    assert result.exit_code == 0
+    assert 'coffer_key' in result.output
+
+
+def test_generate_never_overwrites(random_path):
+    out = os.path.join(random_path, 'rc')
+    Path(out).write_text('precious: 1\n')
+    result = _generate('--output', out)
+    assert result.exit_code != 0 and '--append' in result.output
+    assert Path(out).read_text() == 'precious: 1\n'
+
+
+def test_generate_output_follows_no_symlink_into_an_existing_file(random_path):
+    target = os.path.join(random_path, 'target')
+    Path(target).write_text('keep')
+    link = os.path.join(random_path, 'rc')
+    os.symlink(target, link)
+    result = _generate('--output', link)
+    assert result.exit_code != 0
+    assert Path(target).read_text() == 'keep'
+
+
+def test_generate_append_keeps_the_existing_text_and_adds_the_coffer(random_path):
+    import yaml
+    out = os.path.join(random_path, 'rc')
+    Path(out).write_text('# my comment\nold:\n  type: null')           # no final newline
+    os.chmod(out, 0o600)
+    result = _generate('--output', out, '--append')
+    assert result.exit_code == 0, result.output
+    text = Path(out).read_text()
+    assert text.startswith('# my comment\nold:\n  type: null\n')
+    data = yaml.safe_load(text)
+    assert set(data) == {'old', 'new'} and data['new']['type'] == 'bank'
+    assert perms(out) == 0o600
+
+
+def test_generate_append_creates_a_private_file_if_missing(random_path):
+    out = os.path.join(random_path, 'rc')
+    old = os.umask(0o000)
+    try:
+        assert _generate('--output', out, '--append').exit_code == 0
+    finally:
+        os.umask(old)
+    assert perms(out) == 0o600
+
+
+def test_generate_append_refuses_a_file_the_others_can_read(random_path):
+    out = os.path.join(random_path, 'rc')
+    Path(out).write_text('old: {}\n')
+    os.chmod(out, 0o644)
+    result = _generate('--output', out, '--append')
+    assert result.exit_code != 0 and 'chmod 600' in result.output
+    assert Path(out).read_text() == 'old: {}\n'
+
+
+def test_generate_append_refuses_a_duplicate_coffer(random_path):
+    out = os.path.join(random_path, 'rc')
+    assert _generate('--output', out).exit_code == 0
+    before = Path(out).read_text()
+    result = _generate('--output', out, '--append')
+    assert result.exit_code != 0 and 'already' in result.output
+    assert Path(out).read_text() == before
+
+
+def test_generate_append_needs_output():
+    assert _generate('--append').exit_code != 0
+
+
+def test_generated_file_is_directly_usable(random_path):
+    """generate --output then open the coffer : the S6 check accepts what S9 writes"""
+    from pycoffer import main_lib
+    out = os.path.join(random_path, 'rc')
+    loc = os.path.join(random_path, 'c.coffer')
+    result = CliRunner().invoke(main_cli.generate, ['--coffer', 'c', '--type', 'bank', '--location', loc, '--output', out])
+    assert result.exit_code == 0, result.output
+    with main_lib.open_coffer(out, 'c', 'w') as ff:
+        ff.write(b'x', 'x')
+    with main_lib.open_coffer(out, 'c', 'r') as ff:
+        assert ff.read('x') == b'x'
+
+
+def test_write_private_helper_is_atomic_and_private(random_path):
+    from pycoffer.config import write_private
+    out = os.path.join(random_path, 'w')
+    old = os.umask(0o000)
+    try:
+        write_private(out, 'a: 1\n')
+    finally:
+        os.umask(old)
+    assert perms(out) == 0o600 and Path(out).read_text() == 'a: 1\n'
+    with pytest.raises(FileExistsError):
+        write_private(out, 'b: 2\n')
+    write_private(out, 'b: 2\n', append=True)
+    assert Path(out).read_text() == 'a: 1\nb: 2\n'
+
+
+def test_config_accepts_400_and_check_perms_flags_group_and_world(random_path):
+    from pycoffer.config import Config
+    fname = os.path.join(random_path, 'c.yml')
+    Path(fname).write_text('x: {}\n')
+    conf = Config(fname, chkmode=False)
+    for mode, ok in ((0o600, True), (0o400, True), (0o644, False), (0o640, False), (0o602, False), (0o700, True)):
+        os.chmod(fname, mode)
+        assert conf.check_perms(exc=False) is ok, oct(mode)
+
+
+# --------------------------------------------------------------------------
+# S7 : coffers in the legacy format are refused (and can be upgraded)
+# --------------------------------------------------------------------------
+# The legacy chunk format has no protection against a chunk which is removed or
+# reordered : the file can be truncated without any error.
+
+def _legacy_coffer(cls, fname, keys, members=None):
+    """Write a coffer the way an old version did : chunks in the legacy format"""
+    ff = cls(fname, mode='w', **keys)
+    if cls is not CofferMarket:
+        ff.container_params = {**ff.container_params, 'format_version': 0}
+    if cls is not CofferStore:
+        ff.secure_params = {**ff.secure_params, 'format_version': 0}
+    with ff:
+        for name, data in (members or {'a': b'old data', 'dir/b': b'more old data'}).items():
+            ff.write(data, name)
+    return fname
+
+
+def _formats(path):
+    return read_format_info(path).format_versions
+
+
+LEGACY_CLASSES = (CofferStore, CofferBank, CofferMarket)
+
+
+@pytest.mark.filterwarnings('ignore::pycoffer.InsecureCofferWarning')
+@pytest.mark.parametrize('cls', LEGACY_CLASSES)
+def test_legacy_coffer_is_refused_by_default(cls, random_path):
+    keys = cls.gen_params()
+    fname = _legacy_coffer(cls, os.path.join(random_path, 'old.coffer'), keys)
+    with pytest.raises(LegacyFormatError):
+        # Market only refuses when the encrypted file is read : its container has no crypto
+        with cls(fname, mode='r', temp_dir=random_path, **keys) as ff:
+            ff.read('a')
+    assert clear_dirs(random_path) == []
+    assert not os.path.exists(fname + '.lock')
+
+
+@pytest.mark.filterwarnings('ignore::pycoffer.InsecureCofferWarning')
+@pytest.mark.parametrize('cls', LEGACY_CLASSES)
+def test_legacy_coffer_is_read_with_allow_legacy(cls, random_path):
+    keys = cls.gen_params()
+    fname = _legacy_coffer(cls, os.path.join(random_path, 'old.coffer'), keys)
+    with cls(fname, mode='r', allow_legacy=True, **keys) as ff:
+        assert ff.read('a') == b'old data'
+        assert ff.read('dir/b') == b'more old data'
+
+
+@pytest.mark.filterwarnings('ignore::pycoffer.InsecureCofferWarning')
+@pytest.mark.parametrize('allow', [False, True])
+@pytest.mark.parametrize('cls', LEGACY_CLASSES + (CofferNull,))
+def test_current_format_is_never_affected(cls, allow, random_path):
+    keys = cls.gen_params()
+    fname = os.path.join(random_path, 'new.coffer')
+    with cls(fname, mode='w', **keys) as ff:
+        ff.write(b'new data', 'a')
+    with cls(fname, mode='r', allow_legacy=allow, **keys) as ff:
+        assert ff.read('a') == b'new data'
+    with cls(fname, mode='r', **keys) as ff:          # the default
+        assert ff.allow_legacy is False
+        assert ff.read('a') == b'new data'
+    if cls is not CofferNull and cls is not CofferMarket:
+        assert _formats(fname) == (CURRENT_FORMAT_VERSION,)
+
+
+def test_legacy_inner_file_in_a_current_bank_is_refused_too(random_path):
+    """A coffer which was only half upgraded (container only) : the files must be encrypted again"""
+    keys = CofferBank.gen_params()
+    fname = os.path.join(random_path, 'half.coffer')
+    ff = CofferBank(fname, mode='w', **keys)
+    ff.secure_params = {**ff.secure_params, 'format_version': 0}          # container is current
+    with ff:
+        ff.write(b'x', 'a')
+    assert _formats(fname) == (CURRENT_FORMAT_VERSION,)
+    with pytest.raises(LegacyFormatError):
+        with CofferBank(fname, mode='r', **keys) as ff:
+            ff.read('a')
+    with CofferBank(fname, mode='a', allow_legacy=True, **keys) as ff:
+        assert ff.upgrade().members_rewritten == 1
+    with CofferBank(fname, mode='r', **keys) as ff:
+        assert ff.read('a') == b'x'
+
+
+def test_default_applies_to_every_class(random_path):
+    for cls in (CofferStore, CofferBank, CofferNull):
+        assert cls(os.path.join(random_path, 'x'), mode='w', **cls.gen_params()).allow_legacy is False
+        assert cls(os.path.join(random_path, 'x'), mode='w', allow_legacy=True, **cls.gen_params()).allow_legacy is True
+
+
+def test_legacy_error_is_exported():
+    import pycoffer
+    assert pycoffer.LegacyFormatError is LegacyFormatError
+    assert issubclass(LegacyFormatError, ValueError)
+
+
+# ---- upgrade
+
+@pytest.mark.filterwarnings('ignore::pycoffer.InsecureCofferWarning')
+@pytest.mark.parametrize('cls', LEGACY_CLASSES)
+def test_upgrade_rewrites_in_the_current_format_and_keeps_everything(cls, random_path):
+    keys = cls.gen_params()
+    fname = _legacy_coffer(cls, os.path.join(random_path, 'old.coffer'), keys, {'a': b'1' * 5000, 'd/b': b'2'})
+    with cls(fname, mode='a', allow_legacy=True, **keys) as ff:
+        past = time.time() - 86400 * 40
+        for m in ff.getmembers():
+            os.utime(m.path, (past, past))
+        report = ff.upgrade()
+    assert report.members == 2
+    assert report.members_rewritten == (2 if cls is not CofferStore else 0)
+    assert report.container_was_legacy is (True if cls is not CofferMarket else None)
+    if cls is not CofferMarket:
+        assert _formats(fname) == (CURRENT_FORMAT_VERSION,)
+    with cls(fname, mode='r', **keys) as ff:                      # the default : nothing legacy is left
+        assert ff.read('a') == b'1' * 5000 and ff.read('d/b') == b'2'
+        assert all(abs(m.mtime - past) < 2 for m in ff.getmembers())      # dates kept
+        if cls is not CofferStore:
+            assert all(_formats(m.path) == (CURRENT_FORMAT_VERSION,) for m in ff.getmembers())
+
+
+@pytest.mark.filterwarnings('ignore::pycoffer.InsecureCofferWarning')
+def test_upgrade_twice_is_harmless_and_reports_current(random_path):
+    keys = CofferBank.gen_params()
+    fname = _legacy_coffer(CofferBank, os.path.join(random_path, 'old.coffer'), keys)
+    with CofferBank(fname, mode='a', allow_legacy=True, **keys) as ff:
+        ff.upgrade()
+    with CofferBank(fname, mode='a', allow_legacy=True, **keys) as ff:
+        report = ff.upgrade()
+    assert report.container_was_legacy is False and report.members_rewritten == 0
+
+
+def test_upgrade_makes_the_backup_of_the_old_file(random_path):
+    keys = CofferStore.gen_params()
+    fname = _legacy_coffer(CofferStore, os.path.join(random_path, 'old.coffer'), keys)
+    old = Path(fname).read_bytes()
+    with CofferStore(fname, mode='a', allow_legacy=True, backup='.bak', **keys) as ff:
+        ff.upgrade()
+    assert Path(fname + '.bak').read_bytes() == old
+    assert Path(fname).read_bytes() != old
+
+
+def test_upgrade_needs_allow_legacy_and_write_mode(random_path):
+    keys = CofferStore.gen_params()
+    fname = _legacy_coffer(CofferStore, os.path.join(random_path, 'old.coffer'), keys)
+    with CofferStore(fname, mode='a', allow_legacy=True, **keys) as ff:
+        pass
+    with pytest.raises(OSError):
+        with CofferStore(fname, mode='r', allow_legacy=True, **keys) as ff:
+            ff.upgrade()
+    other = os.path.join(random_path, 'cur.coffer')
+    with CofferStore(other, mode='w', **keys) as ff:
+        with pytest.raises(ValueError):
+            ff.upgrade()
+
+
+def test_upgrade_dry_run_changes_nothing(random_path):
+    keys = CofferBank.gen_params()
+    fname = _legacy_coffer(CofferBank, os.path.join(random_path, 'old.coffer'), keys)
+    before = Path(fname).read_bytes()
+    with CofferBank(fname, mode='r', allow_legacy=True, **keys) as ff:
+        report = ff.upgrade(dry_run=True)
+    assert report == UpgradeReport(True, 2, 2)
+    assert Path(fname).read_bytes() == before
+
+
+def test_upgrade_failure_keeps_the_old_coffer(random_path, mocker):
+    keys = CofferBank.gen_params()
+    fname = _legacy_coffer(CofferBank, os.path.join(random_path, 'old.coffer'), keys)
+    before = Path(fname).read_bytes()
+    mocker.patch('os.replace', side_effect=OSError(28, 'No space left'))
+    with pytest.raises(OSError):
+        with CofferBank(fname, mode='a', allow_legacy=True, temp_dir=random_path, **keys) as ff:
+            ff.upgrade()
+    mocker.stopall()
+    assert Path(fname).read_bytes() == before
+    with CofferBank(fname, mode='r', allow_legacy=True, **keys) as ff:
+        assert ff.read('a') == b'old data'
+    assert clear_dirs(random_path) == []
+
+
+# ---- configuration and command line
+
+def _conf_for(random_path, cls_type, keys, location, **extra):
+    import yaml
+    conf = os.path.join(random_path, 'rc.yml')
+    with open(conf, 'w') as f:
+        yaml.safe_dump({'c': dict(type=cls_type, location=location, **keys, **extra)}, f)
+    os.chmod(conf, 0o600)
+    return conf
+
+
+def test_config_allow_legacy_defaults_to_false_and_reads_the_key(random_path):
+    from pycoffer.config import Config
+    keys = CofferStore.gen_params()
+    loc = os.path.join(random_path, 'c.coffer')
+    assert Config(_conf_for(random_path, 'store', keys, loc)).coffer('c')['allow_legacy'] is False
+    for value, wanted in ((True, True), ('yes', True), ('true', True), (False, False), ('no', False), ('0', False)):
+        conf = _conf_for(random_path, 'store', keys, loc, allow_legacy=value)
+        assert Config(conf).coffer('c')['allow_legacy'] is wanted, value
+
+
+def test_open_coffer_follows_the_configuration_and_the_argument(random_path):
+    from pycoffer import main_lib
+    keys = CofferStore.gen_params()
+    loc = _legacy_coffer(CofferStore, os.path.join(random_path, 'c.coffer'), keys)
+    refused = _conf_for(random_path, 'store', keys, loc)
+    with pytest.raises(LegacyFormatError):
+        main_lib.open_coffer(refused, 'c', 'r').open()
+    with main_lib.open_coffer(refused, 'c', 'r', allow_legacy=True) as ff:
+        assert ff.read('a') == b'old data'
+    allowed = _conf_for(random_path, 'store', keys, loc, allow_legacy=True)
+    with main_lib.open_coffer(allowed, 'c', 'r') as ff:
+        assert ff.read('a') == b'old data'
+    with pytest.raises(LegacyFormatError):                       # the argument wins
+        main_lib.open_coffer(allowed, 'c', 'r', allow_legacy=False).open()
+
+
+def test_cli_refuses_a_legacy_coffer_then_upgrade_fixes_it(random_path):
+    keys = CofferBank.gen_params()
+    loc = _legacy_coffer(CofferBank, os.path.join(random_path, 'c.coffer'), keys)
+    conf = _conf_for(random_path, 'bank', keys, loc)
+    runner = CliRunner()
+    args = ['--conf', conf, '--coffer', 'c']
+    result = runner.invoke(main_cli.ls, args)
+    assert result.exit_code != 0 and isinstance(result.exception, LegacyFormatError)
+    assert 'allow_legacy' in str(result.exception)                   # tells what to do
+
+    result = runner.invoke(main_cli.upgrade, args + ['--check'])
+    assert result.exit_code == 1 and 'legacy' in result.output
+    assert read_format_info(loc).has_legacy                             # --check wrote nothing
+
+    result = runner.invoke(main_cli.upgrade, args)
+    assert result.exit_code == 0, result.output
+    assert 'rewritten' in result.output and '2 file(s)' in result.output
+    assert read_format_info(loc).is_current
+
+    assert runner.invoke(main_cli.ls, args).exit_code == 0
+    result = runner.invoke(main_cli.upgrade, args + ['--check'])
+    assert result.exit_code == 0 and 'current format' in result.output
+
+
+def test_cli_upgrade_on_a_current_coffer_says_so(random_path):
+    keys = CofferStore.gen_params()
+    loc = os.path.join(random_path, 'c.coffer')
+    with CofferStore(loc, mode='w', **keys) as ff:
+        ff.write(b'x', 'a')
+    conf = _conf_for(random_path, 'store', keys, loc)
+    result = CliRunner().invoke(main_cli.upgrade, ['--conf', conf, '--coffer', 'c'])
+    assert result.exit_code == 0 and 'already' in result.output
+
+
+def test_crypt_plugin_follows_allow_legacy(random_path):
+    """A file encrypted by an old version with the crypt plugin is refused by default too"""
+    keys = CofferStore.gen_params()
+    plain, enc, dec = (os.path.join(random_path, n) for n in ('plain', 'enc', 'dec'))
+    Path(plain).write_bytes(MARKER)
+    ff = CofferStore(os.path.join(random_path, 'k.coffer'), mode='w', **keys)
+    ff.container_params = {**ff.container_params, 'format_version': 0}
+    with ff, ff.plugin('crypt') as plg:
+        plg.encrypt(plain, enc)
+    assert read_format_info(enc).has_legacy
+    with CofferStore(os.path.join(random_path, 'k.coffer'), mode='w', **keys) as ff, ff.plugin('crypt') as plg:
+        with pytest.raises(LegacyFormatError):
+            plg.decrypt(enc, dec)
+    with CofferStore(os.path.join(random_path, 'k.coffer'), mode='w', allow_legacy=True, **keys) as ff, ff.plugin('crypt') as plg:
+        plg.decrypt(enc, dec)
+    assert Path(dec).read_bytes() == MARKER

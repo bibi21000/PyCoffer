@@ -45,6 +45,8 @@ class CofferMarket(Coffer):
         is emitted when a ``CofferMarket`` is opened.
     """
 
+    chunked_members = True
+
     insecure_warning = (
         "CofferMarket is for tests only and must not be used in the real world : "
         "names, sizes and dates of the files are public and the structure of the "
@@ -93,6 +95,7 @@ class CofferMarket(Coffer):
 
         If you want to backup archive before flushing it, pass the extension to this parameter.
         """
+        allow_legacy = kwargs.pop('allow_legacy', False)
         if 'r' in mode:
             secure_params = {
                 'secret_key' : secure_key,
@@ -113,8 +116,10 @@ class CofferMarket(Coffer):
             }
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             auto_flush=auto_flush, backup=backup,
-            secure_open=nacl_open, secure_params=secure_params,
+            secure_open=nacl_open,
+            secure_params={**secure_params, 'allow_legacy': allow_legacy is True},
             container_class=ZstdTarFile, container_params=container_params,
+            allow_legacy=allow_legacy,
             **kwargs)
 
     def __repr__(self):

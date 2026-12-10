@@ -7,7 +7,7 @@ Threat model: the attacker can read, copy and modify the coffer file and its bac
 **without the keys**; a received coffer can be hostile; the machine is shared (other users,
 `/tmp`, logs).
 
-The `xfail(strict=True)` tests in `tests/test_security.py` describe each open point (S1, S3, S4, S5, S10, S11 and S12 are closed: their tests are now regular tests): they fail
+The `xfail(strict=True)` tests in `tests/test_security.py` describe each open point (S1, S3, S4, S5, S6, S7, S8, S9, S10, S11 and S12 are closed: their tests are now regular tests): they fail
 on purpose today and will turn the suite red when the protection is added, then remove the marker.
 See also [SECURITY.md](SECURITY.md) for the policy and the usage recommendations.
 
@@ -26,6 +26,10 @@ See also [SECURITY.md](SECURITY.md) for the policy and the usage recommendations
 | S5 | File names logged at DEBUG. | `CofferInfo.__repr__` shows a keyed hash of the name (`mask_name`), the logs only count the members, and the errors of the API don't contain the name. |
 | S10 | An exception in the `with` block still wrote the coffer. | `__exit__` closes **without writing** when the block fails (`commit_on_error=True` restores the old behavior; `close()` always writes). **Semantics**: only what is not yet written is discarded. There is no rollback of what was already flushed: with `auto_flush=True` (CofferBank) each change is written when it's made. |
 | S12 | Extracted files followed the umask. | `extract`/`extractall` create files `0600` and new directories `0700` whatever the umask (an existing file is restricted to `0600`; an existing directory is left alone). Same for `Crypt.decrypt`. |
+| S6 | The configuration file holds the keys in clear; `check_perms()` was never called. | `Config.coffer()` (so every CLI command and `main_lib.open_coffer`) refuses, before reading any key, a file which the group or the others can access (`PermissionError`, with the `chmod 600` to run). 600 and 400 are accepted. `Config(..., chkmode=False)` still opts out. Not checked where the system has no posix rights. **Not done**: keys in a keyring / environment / derived from a password. **Breaking**: an existing `~/.pycofferrc` in 644 must be `chmod 600`. |
+| S7 | A coffer in the legacy chunk format (no protection against a removed or reordered chunk: it can be truncated silently) was accepted, and `allow_legacy` of the dependencies was swallowed by `**kwargs`. | `allow_legacy` is a real option of every coffer, **False by default**: a legacy container (Store, Bank) or legacy encrypted file (Bank, Market, `crypt` plugin) raises `LegacyFormatError` with the way out. It is also a key of the configuration (`allow_legacy: true`) and an argument of `main_lib.open_coffer`. `Coffer.upgrade()` / `pycoffer upgrade` re-encrypt the legacy files (dates kept) and rewrite the container in the current format, in a single write (so the `backup` keeps the legacy file); `--check` / `dry_run` only look (exit code 1 if an upgrade is needed). `read_format_info` is re-exported. **Breaking**: a coffer written by an old version must be upgraded once (or `allow_legacy: true`). |
+| S8 | `--password` on the command line (visible with `ps`, shell history). | `password add` asks for it (hidden, with confirmation) when `--password` is omitted. The option still works (scripts) but prints a warning. `password clip` clears the clipboard after `--clear-after` seconds (30 by default, 0 to keep), only if it still holds the password, also on Ctrl+C; the coffer is closed before waiting. `show` and `clip` open the coffer read-only (they rewrote it for nothing). |
+| S9 | `generate` printed the keys on stdout. | `generate --output FILE` creates the file atomically in `0600` (never overwrites, never follows a symlink); `--append` adds the coffer to an existing configuration (which must be 600, text and comments kept, duplicate refused). Without `--output` it still prints, with a warning on a terminal. |
 
 ### Plugin system hardening (with S4)
 
@@ -38,10 +42,6 @@ See also [SECURITY.md](SECURITY.md) for the policy and the usage recommendations
 | Id | Severity | Finding (verified) | Proposed improvement |
 |----|----------|--------------------|----------------------|
 | **S2** | High | Store and Null keep the files **in clear** (compressed only) in the temporary directory (in RAM by default since S1, with opaque names since S3). Bank/Market keep them encrypted there (tested). | Use the per-file encryption of Bank everywhere, or tmpfs plus wiping; don't present Store/Null as safe against another user or forensics. |
-| **S6** | Medium | The configuration file holds the keys in clear; `Config.check_perms()` exists but is **never called** (`chkmode` is ignored). | Call `check_perms` when opening (refuse if not `600`), create the configuration with `0600`. Better: keys in a keyring / environment variable / derived from a password. |
-| **S8** | Medium | `--password` is given on the command line (visible with `ps`, shell history). | `prompt=True, hide_input=True`, or read from stdin; `clip`: clear the clipboard after a delay. |
-| **S9** | Medium | `generate` prints the keys on stdout. | An `--output` option creating the file with `0600` (`os.open(..., 0o600)`). |
-| **S7** | Low | `allow_legacy` of the dependencies is not exposed: an old coffer (without protection against removed/reordered chunks) is silently accepted. | An `allow_legacy=False` option (default for new coffers) plus a command to rewrite in the current format (`read_format_info`). |
 
 ## 3. Verified and sound
 
@@ -63,6 +63,9 @@ See also [SECURITY.md](SECURITY.md) for the policy and the usage recommendations
 - Keys stay in Python memory (no `mlock`, no guaranteed zeroing); swap and core dumps may expose them.
 - No limit on the decompressed size (compression bomb) when opening a coffer.
 - Wiping files (`shred`) is not reliable on SSD/journaled file systems: prefer tmpfs (S1).
+- Legacy coffers: while `allow_legacy` is true, the legacy format has no protection against truncation. `upgrade` is not reversible. Mixed coffers (current container, legacy files, e.g. a Bank half-upgraded by hand) are refused until their files are re-encrypted. `read_format_info` reads headers only: it is not an integrity check.
+- The keys stay in clear in the configuration file (S6 only protects it from the other users). A password typed at the prompt is still a Python string in memory.
+- `password clip`: the clipboard is not cleared if the process is killed during the delay; clipboard managers with a history can keep a copy.
 - A process stopped by `SIGKILL` (or a power loss) can't clean its clear directory: it is removed by the next coffer opened in the same place (S1). Directories `.coff_*` left by versions before this one have no pid in their name and are not touched: remove them by hand.
 - Sizes, number and dates of the files stay visible in the clear directory (S3): only padding would hide them.
 - `commit_on_error=False` doesn't roll back what was flushed before the exception (S10). A real transaction would need to keep a copy of the coffer opened for writing.

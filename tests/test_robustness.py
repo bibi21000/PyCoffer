@@ -535,6 +535,7 @@ def test_config_with_binary_keys_roundtrip(random_path):
     conf = os.path.join(random_path, 'rc.yml')
     with open(conf, 'w') as f:
         yaml.safe_dump({'c': dict(type='bank', location=os.path.join(random_path, 'c.coffer'), **keys)}, f)
+    os.chmod(conf, 0o600)
     spec = Config(conf).coffer('c')
     assert spec['coffer_key'] == keys['coffer_key']
     assert spec['secure_key'] == keys['secure_key']

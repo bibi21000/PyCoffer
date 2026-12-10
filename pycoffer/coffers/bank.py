@@ -24,6 +24,9 @@ from pycoffer import Coffer
 class CofferBank(Coffer):
     """Container encrypted with AES (aesfile), each file encrypted with Nacl (naclfile)."""
 
+    chunked_container = True
+    chunked_members = True
+
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=True, backup=None,
             coffer_key=None, secure_key=None,
@@ -65,10 +68,14 @@ class CofferBank(Coffer):
 
         If you want to backup archive before flushing it, pass the extension to this parameter.
         """
+        allow_legacy = kwargs.pop('allow_legacy', False)
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             auto_flush=auto_flush, backup=backup,
-            secure_open=zstd_open, secure_params={'secret_key': secure_key},
-            container_class=TarZstdCofferBank, container_params={'aes_key': coffer_key},
+            secure_open=zstd_open,
+            secure_params={'secret_key': secure_key, 'allow_legacy': allow_legacy is True},
+            container_class=TarZstdCofferBank,
+            container_params={'aes_key': coffer_key, 'allow_legacy': allow_legacy is True},
+            allow_legacy=allow_legacy,
             **kwargs)
 
     def __repr__(self):

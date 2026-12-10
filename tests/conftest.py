@@ -46,6 +46,8 @@ def coffer_conf():
     conffile = os.path.join(tmpdir.name, 'test.conf')
     with open(conffile, 'wt') as f:
         yaml.safe_dump(conf, f)
+    # The configuration holds the keys : private, as for a real user (S6)
+    os.chmod(conffile, 0o600)
 
     yield conffile
 

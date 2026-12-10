@@ -17,10 +17,62 @@ else:
 from cofferfile.decorator import reify
 
 
+def write_private(filename, text, append=False):
+    """Write text in a file which only the user can read (0600), whatever the umask.
+
+    The file is created atomically with these rights (it is never readable by
+    the others, even for a moment). It is never overwritten : without ``append``
+    an existing file is an error (``FileExistsError``). With ``append``, the
+    text is added at the end of the file (created if needed), which must
+    already be private (``PermissionError`` otherwise).
+
+    :param filename: The file to write.
+    :param text: What to write.
+    :param append: Add to the file instead of refusing an existing one.
+    """
+    if append is True:
+        flags = os.O_RDWR | os.O_CREAT | os.O_APPEND
+    else:
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    fd = os.open(filename, flags, 0o600)
+    try:
+        prefix = ''
+        if append is True:
+            # A file we didn't create : its rights are not ours to decide, but
+            # we never put keys in a file the others can read
+            _check_private(filename, fd=fd)
+            size = os.fstat(fd).st_size
+            if size > 0 and os.pread(fd, 1, size - 1) != b'\n':
+                prefix = '\n'
+        with os.fdopen(fd, 'a' if append else 'w', encoding='utf-8') as f:
+            fd = None
+            f.write(prefix + text)
+    finally:
+        if fd is not None:
+            os.close(fd)
+
+
+def _check_private(filename, fd=None):
+    """Raise a PermissionError if the others (group, world) can access the file"""
+    if os.name != 'posix':  # pragma: no cover
+        return
+    st = os.fstat(fd) if fd is not None else os.stat(filename)
+    if st.st_mode & 0o077:
+        raise PermissionError(
+            f'File {filename} must be user read/write only: 600 != {oct(st.st_mode)[-3:]} !!! '
+            f'(chmod 600 {filename})')
+
+
 class Config:
+    """The configuration file : the section of each coffer, with its keys in clear.
+
+    The file holds secrets : it must be readable by its owner only. Unless
+    ``chkmode`` is False, :meth:`coffer` refuses a file which is readable (or
+    writable) by the group or the others, before reading any key."""
 
     def __init__(self, filename, chkmode=True):
         self.filename = filename
+        self.chkmode = chkmode
         # ~ self.parser = configparser.ConfigParser()
         # ~ self.parser.read(filename)
         with open(filename, 'r') as f:
@@ -33,15 +85,16 @@ class Config:
         return importlib.import_module('yaml')
 
     def check_perms(self, exc=True):
-        """Check user right on config file. Must be 600 !!!"""
-        mode = oct(os.stat(self.filename).st_mode)[-3:]
-        if mode != '600':
+        """Check user right on config file : nothing for the group and the others (600 or 400).
+
+        Not checked on systems which don't have posix rights."""
+        try:
+            _check_private(self.filename)
+        except PermissionError:
             if exc is True:
-                raise PermissionError(f'File {self.filename} must be user read/write only: 600 != {mode} !!!')
-            else:
-                return False
-        else:
-            return True
+                raise
+            return False
+        return True
 
     def get_defaults(self, filename=None):
         """Return defaults from configuration file"""
@@ -76,6 +129,9 @@ class Config:
         ret = {}
         if section is None:
             section = 'DEFAULT'
+        if self.chkmode is True:
+            # The keys are in clear in this file
+            self.check_perms()
 
         if section not in self.parser:
             raise KeyError(f"Unknown coffer section {section}")
@@ -86,6 +142,10 @@ class Config:
             ret['backup'] = self.parser[section]['backup']
         else:
             ret['backup'] = None
+        # Coffers in the legacy format are refused unless the configuration says so (S7)
+        ret['allow_legacy'] = False
+        if 'allow_legacy' in self.parser[section]:
+            ret['allow_legacy'] = str(self.parser[section]['allow_legacy']).strip().lower() in ('1', 'true', 'yes', 'on')
         if 'auth' in self.parser[section]:
             ret['auth'] = self.parser[section]['auth']
         else:

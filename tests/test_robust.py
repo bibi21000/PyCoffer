@@ -441,10 +441,11 @@ def test_derived_keys_open_coffer(random_path):
 # Config
 # --------------------------------------------------------------------------
 
-def _write_conf(path, content):
+def _write_conf(path, content, mode=0o600):
     fname = os.path.join(path, 'rc.yml')
     with open(fname, 'w') as f:
         yaml.safe_dump(content, f)
+    os.chmod(fname, mode)
     return fname
 
 
@@ -460,7 +461,7 @@ def test_config_coffer_sections(random_path):
         'fido': {'type': 'bank', 'auth': 'fido', 'fido_app': 'a', 'other': 'o'},
         'notype': {'location': 'x'},
         'badtype': {'type': 'nothere'},
-    })
+    }, mode=0o644)
     conf = Config(fname)
     assert conf.check_perms(exc=False) is False
     with pytest.raises(PermissionError):
@@ -746,7 +747,7 @@ def test_password_cli_commands(coffer_conf, random_path, mocker):
     assert 'secret' not in result.output
     assert 'http://u' in result.output
     copy = mocker.patch('pyperclip.copy')
-    result = runner.invoke(cli.clip, base + ['--name', 'n', '--owner', 'o'])
+    result = runner.invoke(cli.clip, base + ['--name', 'n', '--owner', 'o', '--clear-after', '0'])
     assert result.exit_code == 0, result.output
     copy.assert_called_once_with('secret')
     fname = _csv(random_path, 'name,url,username,password,note', ['s,http://s,me,pw,n'])

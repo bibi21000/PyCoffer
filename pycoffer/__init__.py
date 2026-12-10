@@ -29,7 +29,19 @@ except ImportError:  # pragma: no cover
     # Windows : no orphan detection (see clean_orphans)
     fcntl = None
 
-from cofferfile import APPEND, CHUNK_SIZE, EXCLUSIVE, READ, WRITE, _open_cls
+from typing import NamedTuple
+
+from cofferfile import (
+    APPEND,
+    CHUNK_SIZE,
+    EXCLUSIVE,
+    READ,
+    WRITE,
+    FormatInfo,
+    LegacyFormatError,
+    _open_cls,
+    read_format_info,
+)
 from filelock import FileLock
 
 from . import safepickle
@@ -357,6 +369,22 @@ def _install_signal_handlers():
 
 
 
+class UpgradeReport(NamedTuple):
+    """What :meth:`Coffer.upgrade` did"""
+
+    container_was_legacy: object
+    """True if the coffer file was in the legacy format, False if not, None if it can't be known
+    (a coffer without an authenticated container, or a file object)"""
+    members: int
+    """Number of files in the coffer"""
+    members_rewritten: int
+    """Number of files which were in the legacy format and have been encrypted again"""
+
+
+__all__ = ['Coffer', 'CofferInfo', 'FormatInfo', 'LegacyFormatError', 'UpgradeReport',
+    'clean_orphans', 'default_temp_dir', 'mask_name', 'read_format_info']
+
+
 class Coffer:
     """A secure storage.
 
@@ -376,7 +404,7 @@ class Coffer:
             secure_open=None, secure_params=None,
             container_class=None, container_params=None,
             lock_timeout=1, lock_type='rw', temp_dir=None,
-            commit_on_error=False, **kwargs):
+            commit_on_error=False, allow_legacy=False, **kwargs):
         """Constructor for the Coffer class.
 
         At least one of fileobj and filename must be given a
@@ -437,6 +465,13 @@ class Coffer:
         and ``flush()`` writes all. Give ``commit_on_error=True`` to write
         the coffer even if the block fails (the old behavior).
         Calling ``close()`` yourself always writes.
+
+        Coffers written by an old version use the legacy chunk format : nothing
+        protects them against a chunk which is removed or reordered (the file is
+        silently truncated). They are refused (``LegacyFormatError``) unless
+        ``allow_legacy=True`` : open them like this once and call :meth:`upgrade`
+        (or ``pycoffer upgrade``) to rewrite them in the current format.
+        A coffer which only uses the current format is not affected.
         """
         if self.insecure_warning is not None:
             warnings.warn(self.insecure_warning, InsecureCofferWarning, stacklevel=3)
@@ -486,6 +521,7 @@ class Coffer:
         self.dirmtime = None
         self.temp_dir = temp_dir
         self.commit_on_error = commit_on_error
+        self.allow_legacy = allow_legacy is True
         # name of the member -> opaque name of its file in the clear directory
         self._names = {}
         # directory of a member -> number of members below (to refuse a file named as a directory)
@@ -630,6 +666,61 @@ class Coffer:
         self._owner_pid = os.getpid()
         self.dirctime = self.dirmtime = time.time_ns()
         return self
+
+    chunked_container = False
+    """True if the coffer file is made of authenticated chunks (it can be in the legacy format)"""
+    chunked_members = False
+    """True if each member is a file of encrypted chunks (it can be in the legacy format)"""
+
+    def upgrade(self, dry_run=False):
+        """Rewrite the coffer in the current format (see ``allow_legacy``).
+
+        The coffer must be opened for writing, with ``allow_legacy=True``.
+        Each file which is in the legacy format is encrypted again (its dates
+        are kept). The coffer file is written once, when the coffer is closed
+        (or flushed) : atomically, in the current format, and the backup of the
+        legacy file is made if wanted. There is no way back to the legacy format.
+        Don't flush before upgrading, a backup keeps only the last version.
+
+        :param dry_run: Only look : nothing is changed or written (the coffer can be
+            opened for reading) and ``members_rewritten`` is the number of files to rewrite.
+        :returns: an :class:`UpgradeReport`"""
+        with self._lock:
+            if dry_run is not True:
+                self._check_can_write()
+            else:
+                self._check_can_read()
+            if self.allow_legacy is not True:
+                raise ValueError("The coffer must be opened with allow_legacy=True to be upgraded")
+            container_legacy = None
+            if self.chunked_container is True and self.fileobj is None and os.path.isfile(self.filename):
+                container_legacy = read_format_info(self.filename).has_legacy
+            members = self.getmembers()
+            rewritten = 0
+            if self.chunked_members is True:
+                for member in members:
+                    if read_format_info(member.path).has_legacy is True:
+                        if dry_run is not True:
+                            self._reencrypt(member.path)
+                        rewritten += 1
+            if dry_run is not True:
+                self.dirmtime = time.time_ns()
+            return UpgradeReport(container_legacy, len(members), rewritten)
+
+    def _reencrypt(self, path):
+        """Encrypt a member again (in the current format), and keep its dates"""
+        mtime = os.path.getmtime(path)
+        atime = os.path.getatime(path)
+        tmp = path + '.up'
+        try:
+            with self.secure_open(path, mode='rb', **self._secure_kwargs('rb')) as src, \
+                    self.secure_open(tmp, mode='wb', **self._secure_kwargs('wb')) as dst:
+                shutil.copyfileobj(src, dst, CHUNK_SIZE)
+            os.utime(tmp, (atime, mtime))
+            os.replace(tmp, path)
+        finally:
+            if os.path.exists(tmp):
+                os.remove(tmp)
 
     def _new_opaque(self):
         """A new opaque name for a file in the clear directory"""

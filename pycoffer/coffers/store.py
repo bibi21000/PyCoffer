@@ -25,6 +25,7 @@ from pycoffer import Coffer
 
 
 class CofferStore(Coffer):
+    chunked_container = True
     """Container encrypted with Nacl (naclfile), files only compressed in the temporary directory."""
 
     def __init__(self, filename=None, mode=None, fileobj=None,
@@ -68,6 +69,7 @@ class CofferStore(Coffer):
 
         If you want to backup archive before flushing it, pass the extension to this parameter.
         """
+        allow_legacy = kwargs.pop('allow_legacy', False)
         if 'r' in mode:
             secure_params = {
             }
@@ -80,7 +82,9 @@ class CofferStore(Coffer):
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             auto_flush=auto_flush, backup=backup,
             secure_open=zstd_open, secure_params=secure_params,
-            container_class=TarZstdNaclFile, container_params={'secret_key': coffer_key},
+            container_class=TarZstdNaclFile,
+            container_params={'secret_key': coffer_key, 'allow_legacy': allow_legacy is True},
+            allow_legacy=allow_legacy,
             **kwargs)
 
     def __repr__(self):
