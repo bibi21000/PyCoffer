@@ -15,6 +15,7 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import os
+import re
 from typing import ClassVar
 
 from . import classproperty
@@ -56,12 +57,37 @@ class Chrome(ChromiumBrowser):
         """Factory for InfoPublic"""
         return ChromeInfoPublic
 
-    def default_profile(self):
-        """Return the path of the default Chrome profile for this platform (or None)"""
+    def base_dir(self):
+        """The directory holding the Chrome profiles on this platform"""
         home = os.path.expanduser('~')
         if os.name == 'nt':
             base = os.environ.get('LOCALAPPDATA', os.path.join(home, 'AppData', 'Local'))
-            return os.path.join(base, 'Google', 'Chrome', 'User Data', 'Default')
+            return os.path.join(base, 'Google', 'Chrome', 'User Data')
         if os.uname().sysname == 'Darwin':
-            return os.path.join(home, 'Library', 'Application Support', 'Google', 'Chrome', 'Default')
-        return os.path.join(home, '.config', 'google-chrome', 'Default')
+            return os.path.join(home, 'Library', 'Application Support', 'Google', 'Chrome')
+        return os.path.join(home, '.config', 'google-chrome')
+
+    def default_profile(self):
+        """Return the path of the default Chrome profile for this platform (or None)"""
+        return os.path.join(self.base_dir(), 'Default')
+
+    def profiles(self):
+        """Return the Chrome profiles of the current user (or an empty list)
+
+        A profile is a directory of the base dir holding profile data
+        (Preferences, History or Bookmarks) or named like Chrome names them
+        (Default, Profile N)."""
+        base = self.base_dir()
+        if not os.path.isdir(base):
+            return []
+        ret = []
+        for name in sorted(os.listdir(base)):
+            path = os.path.join(base, name)
+            if not os.path.isdir(path):
+                continue
+            if name == 'Default' or re.match(r'^Profile \d+$', name) is not None or any(
+                os.path.exists(os.path.join(path, f))
+                for f in ('Preferences', 'History', 'Bookmarks')
+            ):
+                ret.append(path)
+        return ret

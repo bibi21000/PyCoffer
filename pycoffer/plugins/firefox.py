@@ -106,6 +106,35 @@ class Firefox(Browser):
                 return path
         return None
 
+    def profiles(self):
+        """Return the Firefox profiles of the current user (or an empty list)
+
+        The profiles listed in profiles.ini (Install sections first, then the
+        Profile ones), falling back to the directories holding a
+        places.sqlite file."""
+        base = self.profiles_base()
+        if base is None or not os.path.isdir(base):
+            return []
+        ret = []
+        ini = os.path.join(base, 'profiles.ini')
+        if os.path.isfile(ini):
+            config = configparser.ConfigParser()
+            config.read(ini, encoding='utf-8')
+            for option in ('Default', 'Path'):
+                for section in config.sections():
+                    if not config.has_option(section, option):
+                        continue
+                    path = config.get(section, option)
+                    path = path if os.path.isabs(path) else os.path.join(base, path)
+                    if os.path.isdir(path) and path not in ret:
+                        ret.append(path)
+        if not ret:
+            for name in sorted(os.listdir(base)):
+                path = os.path.join(base, name)
+                if os.path.isdir(path) and os.path.isfile(os.path.join(path, 'places.sqlite')):
+                    ret.append(path)
+        return ret
+
     def discover(self, profile=None):
         """Find the files of every category in a Firefox profile directory.
 

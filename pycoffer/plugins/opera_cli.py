@@ -15,3 +15,4 @@ show = opera.show
 delete = opera.delete
 import_ = opera.import_
 scan = opera.scan
+profiles = opera.profiles

@@ -58,8 +58,8 @@ class Opera(ChromiumBrowser):
         """Factory for InfoPublic"""
         return OperaInfoPublic
 
-    def default_profile(self):
-        """Return the path of the default Opera profile for this platform (or None)"""
+    def base_dir(self):
+        """The directory holding the Opera data of the current user on this platform"""
         home = os.path.expanduser('~')
         if os.name == 'nt':
             base = os.environ.get('APPDATA', os.path.join(home, 'AppData', 'Roaming'))
@@ -67,3 +67,27 @@ class Opera(ChromiumBrowser):
         if os.uname().sysname == 'Darwin':
             return os.path.join(home, 'Library', 'Application Support', 'com.operasoftware.Opera')
         return os.path.join(home, '.config', 'opera')
+
+    def default_profile(self):
+        """Return the path of the default Opera profile for this platform (or None)"""
+        return self.base_dir()
+
+    def profiles(self):
+        """Return the Opera profiles of the current user (or an empty list)
+
+        Opera keeps its data directly in its base dir. A subdirectory holding
+        profile data (Preferences, History or Bookmarks) is also a profile."""
+        base = self.base_dir()
+        if not os.path.isdir(base):
+            return []
+        ret = []
+        for name in sorted(os.listdir(base)):
+            path = os.path.join(base, name)
+            if os.path.isdir(path) and any(
+                os.path.exists(os.path.join(path, f))
+                for f in ('Preferences', 'History', 'Bookmarks')
+            ):
+                ret.append(path)
+        if not ret:
+            ret = [base]
+        return ret

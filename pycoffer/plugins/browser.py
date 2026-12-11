@@ -537,12 +537,24 @@ def build_cli(plugin_cls, plugin_name):
                 count = plg.import_file(category, path, replace=replace)
                 print(f'{category}: imported {count} entries from {path}')
 
+    @browser.command(name='profiles', help=f'List the {plugin_name} profiles of the current user. '
+        'The default one is marked.')
+    def profiles_cmd():
+        default = plugin_cls().default_profile()
+        found = plugin_cls().profiles()
+        if not found:
+            print(f'No {plugin_name} profile found for this user')
+            return
+        for path in found:
+            print(path + (' (default)' if path == default else ''))
+
     browser.categories = categories
     browser.ls = ls
     browser.show = show
     browser.delete = delete
     browser.import_ = import_
     browser.scan = scan
+    browser.profiles = profiles_cmd
 
     @click.group()
     def cli():

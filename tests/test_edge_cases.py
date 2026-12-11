@@ -586,3 +586,97 @@ def test_chrome_scan_missing_files(coffer_conf, tmp_path):
     assert result.exit_code == 0
     assert 'bookmarks: not found in the profile' in result.output
     assert 'passwords: not available' in result.output
+
+# --------------------------------------------------------------------------
+# browser profiles of the current user
+# --------------------------------------------------------------------------
+
+def test_chrome_profiles(tmp_path, monkeypatch):
+    plg = Chrome()
+    base = tmp_path / 'User Data'
+    for name in ('Default', 'Profile 1', 'Profile 2', 'weird'):
+        (base / name).mkdir(parents=True)
+    (base / 'weird' / 'Preferences').write_text('{}')
+    monkeypatch.setattr(Chrome, 'base_dir', lambda self: str(base))
+    assert plg.profiles() == [str(base / 'Default'), str(base / 'Profile 1'),
+        str(base / 'Profile 2'), str(base / 'weird')]
+    assert plg.default_profile() == str(base / 'Default')
+    monkeypatch.setattr(Chrome, 'base_dir', lambda self: str(tmp_path / 'nowhere'))
+    assert plg.profiles() == []
+
+def test_opera_profiles(tmp_path, monkeypatch):
+    plg = Opera()
+    base = tmp_path / 'opera'
+    base.mkdir()
+    (base / 'Bookmarks').write_text('{}')
+    monkeypatch.setattr(Opera, 'base_dir', lambda self: str(base))
+    assert plg.profiles() == [str(base)]
+    assert plg.default_profile() == str(base)
+    monkeypatch.setattr(Opera, 'base_dir', lambda self: str(tmp_path / 'nowhere'))
+    assert plg.profiles() == []
+
+def test_firefox_profiles(tmp_path, monkeypatch):
+    plg = Firefox()
+    base = tmp_path / 'firefox'
+    abs_profile = tmp_path / 'elsewhere'
+    abs_profile.mkdir()
+    (base / 'one').mkdir(parents=True)
+    _write_profiles_ini(str(base), f'[InstallX]\nDefault=one\n\n'
+        f'[Profile0]\nPath={abs_profile}\n\n'
+        f'[Profile1]\nPath=missing\n')
+    monkeypatch.setattr(Firefox, 'profiles_base', lambda *a: str(base))
+    assert plg.profiles() == [str(base / 'one'), str(abs_profile)]
+    import configparser as _cp
+    for name in list((base).iterdir()):
+        pass
+    (base / 'profiles.ini').unlink()
+    (base / 'aaa').mkdir()
+    (base / 'aaa' / 'places.sqlite').write_text('')
+    (base / 'zzz').mkdir()
+    assert plg.profiles() == [str(base / 'aaa')]
+    monkeypatch.setattr(Firefox, 'profiles_base', lambda *a: str(tmp_path / 'nowhere'))
+    assert plg.profiles() == []
+
+def test_cli_profiles_chrome(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    import pycoffer.plugins.chrome_cli
+    base = tmp_path / 'User Data'
+    (base / 'Default').mkdir(parents=True)
+    (base / 'Profile 1').mkdir()
+    (base / 'Profile 1' / 'History').write_text('')
+    monkeypatch.setattr(Chrome, 'base_dir', lambda self: str(base))
+    result = CliRunner().invoke(pycoffer.plugins.chrome_cli.profiles, [])
+    assert result.exit_code == 0
+    assert f'{base / "Default"} (default)' in result.output
+    assert f'{base / "Profile 1"}\n' in result.output
+
+def test_cli_profiles_firefox(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    import pycoffer.plugins.firefox_cli
+    base = tmp_path / 'firefox'
+    (base / 'one').mkdir(parents=True)
+    (base / 'two').mkdir()
+    _write_profiles_ini(str(base), '[InstallX]\nDefault=one\n\n[Profile0]\nPath=two\n')
+    monkeypatch.setattr(Firefox, 'profiles_base', lambda *a: str(base))
+    result = CliRunner().invoke(pycoffer.plugins.firefox_cli.profiles, [])
+    assert result.exit_code == 0
+    assert f'{base / "one"} (default)' in result.output
+    assert f'{base / "two"}\n' in result.output
+
+def test_cli_profiles_opera(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    import pycoffer.plugins.opera_cli
+    base = tmp_path / 'opera'
+    base.mkdir()
+    monkeypatch.setattr(Opera, 'base_dir', lambda self: str(base))
+    result = CliRunner().invoke(pycoffer.plugins.opera_cli.profiles, [])
+    assert result.exit_code == 0
+    assert f'{base} (default)' in result.output
+
+def test_cli_profiles_none_found(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    import pycoffer.plugins.firefox_cli
+    monkeypatch.setattr(Firefox, 'profiles_base', lambda *a: str(tmp_path / 'nowhere'))
+    result = CliRunner().invoke(pycoffer.plugins.firefox_cli.profiles, [])
+    assert result.exit_code == 0
+    assert 'No firefox profile found' in result.output
