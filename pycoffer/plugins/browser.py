@@ -242,6 +242,7 @@ class Browser(FilePlugin, CliInterface):
         if category not in self.categories:
             raise ValueError(f"Unknown {self.plugin_name} category {category!r} : "
                 f"should be one of {self.categories}")
+        path = str(path)
         if not os.path.exists(path):
             raise FileNotFoundError(path)
         handler = getattr(self, f'_import_{category}')

@@ -100,8 +100,11 @@ allow-direct-references = true
 [tool.pytest.ini_options]
 # addopts = "--cov=pycoffer --cov-report xml --junitxml=junit.xml"
 addopts = "--cov=pycoffer --durations=0 --cov-report html --junitxml=junit.xml"
-# CofferNull and CofferMarket (for tests only) warn when opened : expected in the tests
-filterwarnings = ["ignore::pycoffer.InsecureCofferWarning"]
+# CofferNull and CofferMarket (for tests only) warn when opened : expected in the tests.
+# Filtered by module (not by class : importing the class here would import pycoffer
+# before pytest-cov starts measuring, and every import-time line would be reported
+# as uncovered).
+filterwarnings = ["ignore::UserWarning:pycoffer"]
 
 [tool.coverage.run]
 source = ['pycoffer']
