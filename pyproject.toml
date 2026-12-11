@@ -57,6 +57,8 @@ null = "pycoffer.coffers.null:CofferNull"
 [project.entry-points."cofferfile.plugin"]
 password = "pycoffer.plugins.password:Password"
 chrome = "pycoffer.plugins.chrome:Chrome"
+opera = "pycoffer.plugins.opera:Opera"
+firefox = "pycoffer.plugins.firefox:Firefox"
 crypt = "pycoffer.plugins.crypt:Crypt"
 rsync = "pycoffer.plugins.rsync:Rsync"
 fido = "pycoffer.plugins.fido:Fido"

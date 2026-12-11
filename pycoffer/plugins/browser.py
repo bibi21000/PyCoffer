@@ -1,0 +1,513 @@
+"""Common code for the browser plugins (Chrome, Opera, Firefox, ...)
+
+Each plugin stores data of a browser in coffer, by category (bookmarks,
+history, autofill, passwords, ...). The command line is shared and built by
+:func:`build_cli`.
+
+"""
+
+__author__ = 'bibi21000 aka Sébastien GALLET'
+__email__ = 'bibi21000@gmail.com'
+
+import csv
+import datetime
+import json
+import logging
+import os
+import shutil
+import sqlite3
+import tempfile
+from typing import ClassVar
+
+import click
+from cofferfile.decorator import reify
+
+from pycoffer import main_lib
+
+from . import CliInterface, FilePlugin, PluginInfo, classproperty
+
+log = logging.getLogger(__name__)
+
+CHROME_EPOCH_START = datetime.datetime(1601, 1, 1)
+"""Chromium timestamps are microseconds since 1601-01-01."""
+
+UNIX_EPOCH = datetime.datetime(1970, 1, 1)
+"""Firefox timestamps are microseconds since 1970-01-01."""
+
+
+def chrome_time(microseconds):
+    """Convert a Chromium timestamp (microseconds since 1601-01-01) to a
+    :class:`datetime.datetime`. Returns None for a missing (0) timestamp."""
+    if not microseconds:
+        return None
+    microseconds = int(microseconds)
+    try:
+        return CHROME_EPOCH_START + datetime.timedelta(microseconds=microseconds)
+    except OverflowError:
+        log.warning("Invalid chromium timestamp %r", microseconds)
+        return None
+
+
+def unix_micro_time(microseconds):
+    """Convert microseconds since the Unix epoch (Firefox) to a
+    :class:`datetime.datetime`. Returns None for a missing (0) timestamp."""
+    if not microseconds:
+        return None
+    microseconds = int(microseconds)
+    try:
+        return UNIX_EPOCH + datetime.timedelta(microseconds=microseconds)
+    except OverflowError:
+        log.warning("Invalid unix timestamp %r", microseconds)
+        return None
+
+
+class BrowserInfoPublic(PluginInfo):
+    """Public (non sensitive) info about a browser entry"""
+
+    def __init__(self, name=None, category=None, data=None, owner=None, **kwargs):
+        """Helper for browser public info"""
+        super().__init__(name=name, **kwargs)
+        self.category = category
+        self.data = data if data is not None else {}
+        self.owner = owner
+
+    def to_public(self):
+        """Remove sensitive data (never dump passwords in a public info)"""
+        data = {k: v for k, v in self.data.items() if k != 'password'}
+        return type(self)(name=self.name, category=self.category,
+            data=data, owner=self.owner, ctime=self.ctime, mtime=self.mtime)
+
+
+class BrowserInfo(BrowserInfoPublic):
+    """Info about a browser entry, may hold sensitive data"""
+
+
+    def to_public(self):
+        """Return a public info without the sensitive data"""
+        return BrowserInfoPublic(name=self.name, category=self.category,
+            data={k: v for k, v in self.data.items() if k != 'password'},
+            owner=self.owner, ctime=self.ctime, mtime=self.mtime)
+
+
+class Browser(FilePlugin, CliInterface):
+    """The base class for the browser plugins"""
+
+    categories = ()
+    """The categories of data managed by the plugin."""
+    category_docs: ClassVar[dict] = {}
+    """A help text for each category, used by the command line."""
+
+    store_classes = (BrowserInfo, BrowserInfoPublic)
+
+    def __init__(self):
+        super().__init__()
+        self.store = {
+        }
+
+    @reify
+    def _imp_lib_cli(cls):
+        """Lazy loader for lib cli (the <plugin>_cli module of the subclass)"""
+        import importlib
+        return importlib.import_module(cls.__module__ + '_cli')
+
+    @classmethod
+    def cli(cls):
+        """Lazy loader for click"""
+        return cls._imp_lib_cli.cli
+
+    @classproperty
+    def Info(cls):
+        """Factory for Info"""
+        return BrowserInfo
+
+    @classproperty
+    def InfoPublic(cls):
+        """Factory for InfoPublic"""
+        return BrowserInfoPublic
+
+    def store_load(self, data):
+        """Load data from store in coffer.
+
+        The data come from the coffer file : they are checked, even if the
+        loading of the pickle is restricted."""
+        if data is not None:
+            if not isinstance(data, dict):
+                raise ValueError(f"Invalid {self.plugin_name} store : {type(data).__name__}")
+            for key, value in data.items():
+                if not (isinstance(key, tuple) and len(key) == 2):
+                    raise ValueError(f"Invalid {self.plugin_name} store : bad key")
+                if not isinstance(value, self.Info):
+                    raise ValueError(f"Invalid {self.plugin_name} store : bad value")  # noqa: TRY004
+                if key[0] not in self.categories:
+                    raise ValueError(f"Invalid {self.plugin_name} store : bad category {key[0]!r}")
+                if not isinstance(value.data, dict):
+                    raise ValueError(f"Invalid {self.plugin_name} store : bad data")  # noqa: TRY004
+            self.store = data
+        self._modified = False
+
+    def store_dump(self):
+        """Dump data in store in coffer"""
+        self._modified = False
+        return self.store
+
+    def getmembers(self, category=None):
+        """List public data about browser entries in coffer.
+
+        Without ``category``, every category is listed."""
+        ret = []
+        for k, value in self.store.items():
+            if category is not None and k[0] != category:
+                continue
+            ret.append(self.InfoPublic(**value.to_public().to_dict()))
+        return ret
+
+    def add(self, datainfo=None, replace=True):
+        """Add or replace info in store"""
+        if isinstance(datainfo, self.Info) is False:
+            raise ValueError(f"Need a {self.Info.__name__}")
+        if datainfo.category not in self.categories:
+            raise ValueError(f"Unknown {self.plugin_name} category {datainfo.category!r} : "
+                f"should be one of {self.categories}")
+        if not isinstance(datainfo.data, dict):
+            raise ValueError("Need a dict as browser info data")  # noqa: TRY004
+        key = datainfo.category, datainfo.name
+        if replace is False and key in self.store:
+            raise IndexError(f"Data already exist {datainfo.category},{datainfo.name}")
+        self.store[key] = datainfo
+        self._modified = True
+
+    def delete(self, datainfo=None):
+        """Delete data at key"""
+        if isinstance(datainfo, self.InfoPublic) is False:
+            raise ValueError(f"Need a {self.InfoPublic.__name__}")
+        del self.store[datainfo.category, datainfo.name]
+        self._modified = True
+
+    def get(self, key):
+        """Get data for key.
+
+        ``key`` is a (category, name) tuple or a BrowserInfo."""
+        if isinstance(key, self.InfoPublic) is True:
+            key = key.category, key.name
+        return self.store[key]
+
+    @property
+    def plugin_name(self):
+        """The name of the plugin (its entry point name)"""
+        return type(self).__name__.lower()
+
+    def _unique_name(self, category, name):
+        """Return a name unique in the category (duplicates get a #2, #3, ... suffix)"""
+        if (category, name) not in self.store:
+            return name
+        count = 2
+        while (category, f'{name}#{count}') in self.store:
+            count += 1
+        return f'{name}#{count}'
+
+    def _add_entry(self, category, name, data, replace=True):
+        """Add an entry with a unique name"""
+        name = self._unique_name(category, name)
+        self.add(self.Info(name=name, category=category, data=data,
+            mtime=datetime.datetime.now()), replace=replace)
+
+    @classmethod
+    def _open_sqlite(cls, path, queries):
+        """Run queries on a copy of a sqlite database.
+
+        Browsers lock their databases while running : work on a copy.
+        ``queries`` is a query or a list of queries. Returns the rows of the
+        query, or the list of rows of each query."""
+        single = isinstance(queries, str)
+        if single:
+            queries = [queries]
+        with tempfile.TemporaryDirectory(prefix='pycoffer-browser-') as tmpdir:
+            target = os.path.join(tmpdir, os.path.basename(path))
+            shutil.copy2(path, target)
+            for ext in ('-wal', '-shm'):
+                if os.path.isfile(path + ext):
+                    shutil.copy2(path + ext, target + ext)
+            conn = sqlite3.connect(target)
+            try:
+                results = [conn.execute(query).fetchall() for query in queries]
+            finally:
+                conn.close()
+        return results[0] if single else results
+
+    def import_file(self, category, path, replace=True):
+        """Import data of a category from a file.
+
+        ``path`` is the file exported from the browser (or copied from the
+        profile) matching the category."""
+        if category not in self.categories:
+            raise ValueError(f"Unknown {self.plugin_name} category {category!r} : "
+                f"should be one of {self.categories}")
+        if not os.path.exists(path):
+            raise FileNotFoundError(path)
+        handler = getattr(self, f'_import_{category}')
+        return handler(path, replace=replace)
+
+    def _report(self, found, categories):
+        """Yield the (category, path) pairs to import from a discover() result"""
+        for category, path in sorted(found.items()):
+            if categories and category not in categories:
+                continue
+            yield category, path
+
+
+class ChromiumBrowser(Browser):
+    """A browser using the Chromium profile layout (Chrome, Opera, ...)"""
+
+    def default_profile(self):
+        """Return the path of the default profile for this platform (or None)"""
+        raise NotImplementedError
+
+    @staticmethod
+    def chromium_files(profile):
+        """The data files of a Chromium profile directory"""
+        return {
+            'bookmarks': os.path.join(profile, 'Bookmarks'),
+            'autofill': os.path.join(profile, 'Web Data'),
+            'history': os.path.join(profile, 'History'),
+            'search': os.path.join(profile, 'Web Data'),
+            'preferences': os.path.join(profile, 'Preferences'),
+            'extensions': os.path.join(profile, 'Extensions'),
+        }
+
+    def discover(self, profile=None):
+        """Find the files of every category in a profile directory.
+
+        Returns a dict of category -> path (or None when the file doesn't exist
+        or can't be read without a manual export : passwords)."""
+        if profile is None:
+            profile = self.default_profile()
+        if profile is None or not os.path.isdir(profile):
+            raise FileNotFoundError(f"{type(self).__name__} profile directory not found : {profile}")
+        found = {}
+        for category, path in self.chromium_files(profile).items():
+            found[category] = path if os.path.exists(path) else None
+        if 'passwords' in self.categories:
+            found['passwords'] = None
+        return found
+
+    def _import_bookmarks(self, path, replace=True):
+        """Import bookmarks from a Chromium Bookmarks JSON file"""
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+        roots = data.get('roots', {})
+        count = 0
+
+        def walk(node, folder):
+            nonlocal count
+            if not isinstance(node, dict):
+                return
+            if node.get('type') == 'url':
+                self._add_entry('bookmarks', node.get('name') or node.get('url', ''),
+                    {'url': node.get('url', ''), 'folder': folder,
+                     'date_added': chrome_time(node.get('date_added'))}, replace=replace)
+                count += 1
+            elif node.get('type') == 'folder':
+                sub = os.path.join(folder, node.get('name', '')) if folder else node.get('name', '')
+                for child in node.get('children', []):
+                    walk(child, sub)
+
+        for root_name, root in roots.items():
+            walk(root, '' if root_name == 'bookmark_bar' else root_name)
+        return count
+
+    def _import_passwords(self, path, replace=True):
+        """Import passwords from a CSV file exported by Chrome"""
+        count = 0
+        with open(path, encoding='utf-8') as csv_file:
+            csv_reader = csv.reader(csv_file, delimiter=',')
+            for line_count, row in enumerate(csv_reader):
+                if line_count == 0:
+                    for column, wanted in enumerate(('name', 'url', 'username', 'password', 'note')):
+                        if row[column].upper() != wanted.upper():
+                            raise ValueError(f'Wanted column {wanted} but found {row[column]}')
+                else:
+                    self._add_entry('passwords', row[0],
+                        {'url': row[1], 'username': row[2], 'password': row[3],
+                         'note': row[4]}, replace=replace)
+                    count += 1
+        return count
+
+    def _import_autofill(self, path, replace=True):
+        """Import autofill (forms) entries from a 'Web Data' sqlite database"""
+        rows = self._open_sqlite(path,
+            'SELECT name, value, date_created, date_last_used, count FROM autofill')
+        for name, value, date_created, date_last_used, used_count in rows:
+            self._add_entry('autofill', name,
+                {'value': value, 'count': used_count,
+                 'date_created': chrome_time(date_created),
+                 'date_last_used': chrome_time(date_last_used)}, replace=replace)
+        return len(rows)
+
+    def _import_history(self, path, replace=True):
+        """Import visited urls from a 'History' sqlite database"""
+        rows = self._open_sqlite(path,
+            'SELECT url, title, visit_count, typed_count, last_visit_time, hidden FROM urls')
+        for url, title, visit_count, typed_count, last_visit, hidden in rows:
+            self._add_entry('history', url,
+                {'title': title, 'visit_count': visit_count, 'typed_count': typed_count,
+                 'last_visit': chrome_time(last_visit), 'hidden': bool(hidden)}, replace=replace)
+        return len(rows)
+
+    def _import_search(self, path, replace=True):
+        """Import search engines from a 'Web Data' sqlite database"""
+        rows = self._open_sqlite(path,
+            'SELECT short_name, keyword, url, safe_for_autoreplace FROM keywords')
+        for short_name, keyword, url, safe_for_autoreplace in rows:
+            self._add_entry('search', short_name,
+                {'keyword': keyword, 'url': url,
+                 'safe_for_autoreplace': bool(safe_for_autoreplace)}, replace=replace)
+        return len(rows)
+
+    def _import_preferences(self, path, replace=True):
+        """Import a Preferences JSON file (settings of the profile)"""
+        with open(path, encoding='utf-8') as f:
+            data = json.load(f)
+        self._add_entry('preferences', 'preferences', data, replace=replace)
+        return 1
+
+    def _import_extensions(self, path, replace=True):
+        """Import the list of extensions from the profile 'Extensions' directory"""
+        count = 0
+        for ext_id in sorted(os.listdir(path)):
+            ext_dir = os.path.join(path, ext_id)
+            if not os.path.isdir(ext_dir):
+                continue
+            versions = sorted(os.listdir(ext_dir), reverse=True)
+            for version in versions:
+                manifest_path = os.path.join(ext_dir, version, 'manifest.json')
+                if os.path.isfile(manifest_path):
+                    break
+            else:
+                log.warning("No manifest.json found for extension %r", ext_id)
+                continue
+            try:
+                with open(manifest_path, encoding='utf-8') as f:
+                    manifest = json.load(f)
+            except (OSError, ValueError) as exc:
+                log.warning("Can't read manifest of extension %r : %s", ext_id, exc)
+                continue
+            name = manifest.get('name') or ext_id
+            if name.startswith('__MSG_'):
+                name = ext_id
+            self._add_entry('extensions', name,
+                {'id': ext_id, 'version': version,
+                 'description': manifest.get('description', '')}, replace=replace)
+            count += 1
+        return count
+
+
+def build_cli(plugin_cls, plugin_name):
+    """Build the click group shared by all the browser plugins.
+
+    ``plugin_cls`` is the plugin class, ``plugin_name`` its entry point name
+    (used by ``ff.plugin(...)``)."""
+    cats = plugin_cls.categories
+    help_text = f'export a CSV and use {plugin_name} import'
+
+    @click.group(name=plugin_name, help=f'{plugin_cls.desc}.')
+    def browser():
+        pass # pragma: no cover
+
+    @browser.command(name='categories',
+        help=f'List the {plugin_name} categories supported by this plugin.')
+    def categories():
+        for category in cats:
+            print(category, '-', plugin_cls.category_docs.get(category, ''))
+
+    @browser.command(help=f'List {plugin_name} data in coffer.')
+    @main_lib.opt_configuration
+    @main_lib.opt_coffer
+    @click.option('--category', type=click.Choice(cats),
+        help='Only list this category.')
+    def ls(conf, coffer, category):
+        with main_lib.open_coffer(conf, coffer, 'r') as ff, ff.plugin(plugin_name) as plg:
+            print('Category', "Name", "Owner")
+            for member in sorted(plg.getmembers(category=category), key=lambda m: (m.category, m.name)):
+                print(member.category, member.name, member.owner)
+
+    @browser.command(help='Show an entry in coffer. Careful : passwords are printed.')
+    @main_lib.opt_configuration
+    @main_lib.opt_coffer
+    @click.option('--category', type=click.Choice(cats), required=True,
+        help='Category of the entry.')
+    @click.option('--name', required=True, help='Name of the entry to show.')
+    def show(conf, coffer, category, name):
+        with main_lib.open_coffer(conf, coffer, 'r') as ff, ff.plugin(plugin_name) as plg:
+            entry = plg.get((category, name))
+            print('Category', "Name", "Owner")
+            print(entry.category, entry.name, entry.owner)
+            for key, value in entry.data.items():
+                print(f'{key}: {value}')
+
+    @browser.command(help='Delete an entry in coffer.')
+    @main_lib.opt_configuration
+    @main_lib.opt_coffer
+    @click.option('--category', type=click.Choice(cats), required=True,
+        help='Category of the entry.')
+    @click.option('--name', required=True, help='Name of the entry to delete.')
+    def delete(conf, coffer, category, name):
+        with main_lib.open_coffer(conf, coffer, 'a') as ff, ff.plugin(plugin_name) as plg:
+            entry = plg.get((category, name)).to_public()
+            plg.delete(entry)
+
+    @browser.command(name='import', help=f'Import one {plugin_name} category from a file '
+        '(exported by the browser or copied from the profile).')
+    @main_lib.opt_configuration
+    @main_lib.opt_coffer
+    @click.option('--category', type=click.Choice(cats), required=True,
+        help='The category to import.')
+    @click.option('-i', '--file', 'file_', required=True, type=click.Path(exists=True),
+        help='The file matching the category (see ' + plugin_name + ' categories).')
+    @click.option('--replace/--no-replace', default=True, show_default=True,
+        help='Replace entries with the same (category, name).')
+    def import_(conf, coffer, category, file_, replace):
+        with main_lib.open_coffer(conf, coffer, 'a') as ff, ff.plugin(plugin_name) as plg:
+            count = plg.import_file(category, file_, replace=replace)
+            print(f'Imported {count} {category} entries')
+
+    @browser.command(help=f'Import {plugin_name} data directly from a profile directory. '
+        'The databases are copied first : the browser can stay open. '
+        'Passwords can\'t be imported this way : ' + help_text + '.')
+    @main_lib.opt_configuration
+    @main_lib.opt_coffer
+    @click.option('--profile', type=click.Path(exists=True, file_okay=False),
+        help='The profile directory. Default : the default profile of this platform.')
+    @click.option('--category', 'categories_opt', type=click.Choice(cats), multiple=True,
+        help='Import only these categories (repeat the option). Default : every category found.')
+    @click.option('--list-only', is_flag=True, default=False,
+        help='Only show what would be imported.')
+    @click.option('--replace/--no-replace', default=True, show_default=True,
+        help='Replace entries with the same (category, name).')
+    def scan(conf, coffer, profile, categories_opt, list_only, replace):
+        with main_lib.open_coffer(conf, coffer, 'a') as ff, ff.plugin(plugin_name) as plg:
+            found = plg.discover(profile)
+            for category, path in plg._report(found, categories_opt):
+                if path is None:
+                    if category == 'passwords':
+                        print(f'{category}: not available ({help_text})')
+                    else:
+                        print(f'{category}: not found in the profile')
+                    continue
+                if list_only is True:
+                    print(f'{category}: would import {path}')
+                    continue
+                count = plg.import_file(category, path, replace=replace)
+                print(f'{category}: imported {count} entries from {path}')
+
+    browser.categories = categories
+    browser.ls = ls
+    browser.show = show
+    browser.delete = delete
+    browser.import_ = import_
+    browser.scan = scan
+
+    @click.group()
+    def cli():
+        pass # pragma: no cover
+    cli.add_command(browser)
+    return cli, browser
