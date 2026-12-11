@@ -135,6 +135,29 @@ class Firefox(Browser):
                     ret.append(path)
         return ret
 
+    def profile_info(self, profile):
+        """Identify a profile : a dict with a 'name' and an 'email' (best effort).
+
+        The name is the Name option of the matching profiles.ini section (the
+        one shown by Firefox itself)."""
+        base = self.profiles_base()
+        if base is None:
+            return {'name': '', 'email': ''}
+        ini = os.path.join(base, 'profiles.ini')
+        if os.path.isfile(ini):
+            wanted = os.path.normpath(os.path.abspath(profile))
+            config = configparser.ConfigParser()
+            config.read(ini, encoding='utf-8')
+            for section in config.sections():
+                if not config.has_option(section, 'Path'):
+                    continue
+                path = config.get(section, 'Path')
+                path = path if os.path.isabs(path) else os.path.join(base, path)
+                if os.path.normpath(os.path.abspath(path)) == wanted:
+                    return {'name': config.get(section, 'Name', fallback=''),
+                        'email': ''}
+        return {'name': '', 'email': ''}
+
     def discover(self, profile=None):
         """Find the files of every category in a Firefox profile directory.
 

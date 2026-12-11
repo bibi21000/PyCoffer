@@ -300,6 +300,36 @@ class ChromiumBrowser(Browser):
         """Return the path of the default profile for this platform (or None)"""
         raise NotImplementedError
 
+    def profile_info(self, profile):
+        """Identify a profile : a dict with a 'name' and an 'email' (best effort).
+
+        The names shown by the browser itself are in the 'Local State' file of
+        the base dir (profile.info_cache, keyed by directory name). Falling
+        back to the 'Preferences' file of the profile (profile.name and the
+        signed-in account)."""
+        info = {'name': '', 'email': ''}
+        try:
+            with open(os.path.join(self.base_dir(), 'Local State'), encoding='utf-8') as f:
+                cache = json.load(f).get('profile', {}).get('info_cache', {})
+        except (OSError, ValueError):
+            cache = {}
+        entry = cache.get(os.path.basename(os.path.normpath(profile)), {})
+        if isinstance(entry, dict):
+            info['name'] = entry.get('name', '') or entry.get('gaia_name', '')
+            info['email'] = entry.get('user_name', '')
+        if not info['name'] or not info['email']:
+            try:
+                with open(os.path.join(profile, 'Preferences'), encoding='utf-8') as f:
+                    prefs = json.load(f)
+            except (OSError, ValueError):
+                return info
+            info['name'] = info['name'] or prefs.get('profile', {}).get('name', '')
+            if not info['email']:
+                accounts = prefs.get('account_info')
+                if isinstance(accounts, list) and accounts and isinstance(accounts[0], dict):
+                    info['email'] = accounts[0].get('email', '')
+        return info
+
     @staticmethod
     def chromium_files(profile):
         """The data files of a Chromium profile directory"""
@@ -538,15 +568,23 @@ def build_cli(plugin_cls, plugin_name):
                 print(f'{category}: imported {count} entries from {path}')
 
     @browser.command(name='profiles', help=f'List the {plugin_name} profiles of the current user. '
-        'The default one is marked.')
+        'The default one is marked, with the name shown by the browser (and the '
+        'signed-in account) to identify them.')
     def profiles_cmd():
-        default = plugin_cls().default_profile()
-        found = plugin_cls().profiles()
+        plugin = plugin_cls()
+        default = plugin.default_profile()
+        found = plugin.profiles()
         if not found:
             print(f'No {plugin_name} profile found for this user')
             return
         for path in found:
             print(path + (' (default)' if path == default else ''))
+            info = plugin.profile_info(path)
+            details = info.get('name', '')
+            if info.get('email'):
+                details += f" ({info['email']})"
+            if details:
+                print(f'    {details}')
 
     browser.categories = categories
     browser.ls = ls

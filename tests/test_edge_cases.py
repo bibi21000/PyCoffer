@@ -680,3 +680,87 @@ def test_cli_profiles_none_found(tmp_path, monkeypatch):
     result = CliRunner().invoke(pycoffer.plugins.firefox_cli.profiles, [])
     assert result.exit_code == 0
     assert 'No firefox profile found' in result.output
+
+# --------------------------------------------------------------------------
+# profile identification (name, email)
+# --------------------------------------------------------------------------
+
+def test_chromium_profile_info_from_local_state(tmp_path, monkeypatch):
+    plg = Chrome()
+    base = tmp_path / 'User Data'
+    (base / 'Default').mkdir(parents=True)
+    (base / 'Profile 1').mkdir()
+    (base / 'Local State').write_text(json.dumps({'profile': {'info_cache': {
+        'Default': {'name': 'Perso', 'user_name': 'me@example.com'},
+        'Profile 1': {'name': 'Travail'},
+    }}}))
+    monkeypatch.setattr(Chrome, 'base_dir', lambda self: str(base))
+    assert plg.profile_info(str(base / 'Default')) == {
+        'name': 'Perso', 'email': 'me@example.com'}
+    assert plg.profile_info(str(base / 'Profile 1')) == {'name': 'Travail', 'email': ''}
+
+def test_chromium_profile_info_from_preferences(tmp_path, monkeypatch):
+    plg = Chrome()
+    base = tmp_path / 'User Data'
+    profile = base / 'Default'
+    profile.mkdir(parents=True)
+    (profile / 'Preferences').write_text(json.dumps(
+        {'profile': {'name': 'Local name'}, 'account_info': [{'email': 'a@b.c'}]}))
+    monkeypatch.setattr(Chrome, 'base_dir', lambda self: str(base))
+    assert plg.profile_info(str(profile)) == {'name': 'Local name', 'email': 'a@b.c'}
+    (profile / 'Preferences').write_text('not json')
+    assert plg.profile_info(str(profile)) == {'name': '', 'email': ''}
+    monkeypatch.setattr(Chrome, 'base_dir', lambda self: str(tmp_path / 'nowhere'))
+    assert plg.profile_info(str(profile)) == {'name': '', 'email': ''}
+
+def test_opera_profile_info_falls_back_to_preferences(tmp_path, monkeypatch):
+    plg = Opera()
+    base = tmp_path / 'opera'
+    base.mkdir()
+    (base / 'Preferences').write_text(json.dumps({'profile': {'name': 'Mon opera'}}))
+    monkeypatch.setattr(Opera, 'base_dir', lambda self: str(base))
+    assert plg.profile_info(str(base)) == {'name': 'Mon opera', 'email': ''}
+
+def test_firefox_profile_info(tmp_path, monkeypatch):
+    plg = Firefox()
+    base = tmp_path / 'firefox'
+    (base / 'abcd.default-release').mkdir(parents=True)
+    _write_profiles_ini(str(base), '[Profile0]\nName=default-release\n'
+        'Path=abcd.default-release\n')
+    monkeypatch.setattr(Firefox, 'profiles_base', lambda *a: str(base))
+    assert plg.profile_info(str(base / 'abcd.default-release')) == {
+        'name': 'default-release', 'email': ''}
+    assert plg.profile_info(str(base / 'unknown')) == {'name': '', 'email': ''}
+    monkeypatch.setattr(Firefox, 'profiles_base', lambda *a: None)
+    assert plg.profile_info(str(base / 'abcd.default-release')) == {'name': '', 'email': ''}
+
+def test_cli_profiles_shows_names(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    import pycoffer.plugins.chrome_cli
+    base = tmp_path / 'User Data'
+    (base / 'Default').mkdir(parents=True)
+    (base / 'Profile 1').mkdir()
+    (base / 'Local State').write_text(json.dumps({'profile': {'info_cache': {
+        'Default': {'name': 'Perso', 'user_name': 'me@example.com'},
+        'Profile 1': {'name': 'Travail'},
+    }}}))
+    monkeypatch.setattr(Chrome, 'base_dir', lambda self: str(base))
+    result = CliRunner().invoke(pycoffer.plugins.chrome_cli.profiles, [])
+    assert result.exit_code == 0
+    assert f'{base / "Default"} (default)' in result.output
+    assert '    Perso (me@example.com)' in result.output
+    assert '    Travail' in result.output
+
+def test_cli_profiles_firefox_shows_names(tmp_path, monkeypatch):
+    from click.testing import CliRunner
+    import pycoffer.plugins.firefox_cli
+    base = tmp_path / 'firefox'
+    (base / 'abcd.default-release').mkdir(parents=True)
+    (base / 'dev').mkdir()
+    _write_profiles_ini(str(base), '[Profile0]\nName=default-release\n'
+        'Path=abcd.default-release\n\n[Profile1]\nName=dev\nPath=dev\n')
+    monkeypatch.setattr(Firefox, 'profiles_base', lambda *a: str(base))
+    result = CliRunner().invoke(pycoffer.plugins.firefox_cli.profiles, [])
+    assert result.exit_code == 0
+    assert '    default-release' in result.output
+    assert '    dev' in result.output
