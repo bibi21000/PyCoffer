@@ -785,12 +785,34 @@ def _run(code, *args, **kwargs):
 
 
 _OPEN_AND_WAIT = (
+    # The child must not depend on what its parent passed down (a signal which is ignored or
+    # blocked is inherited through exec) : start from the default state
+    "import signal\n"
+    "for _sig in (signal.SIGTERM, signal.SIGHUP):\n"
+    "    signal.signal(_sig, signal.SIG_DFL)\n"
+    "signal.pthread_sigmask(signal.SIG_SETMASK, [])\n"
     "import os, sys, time\n"
     "from pycoffer.coffers.store import CofferStore\n"
     "ff = CofferStore(sys.argv[1], mode='w', temp_dir=sys.argv[2], coffer_key=b'k' * 32).open()\n"
     "ff.write(sys.argv[3].encode(), 'secret.txt')\n"
     "print(ff.dirpath, flush=True)\n"
 )
+
+
+def _wait(proc, timeout=30):
+    """Wait for the child. If it doesn't die, kill it (never leave a sleeper behind) and say why."""
+    try:
+        return proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        status = ''
+        try:
+            status = ' '.join(l.replace('\t', ' ') for l in Path(f'/proc/{proc.pid}/status').read_text().splitlines()
+                if l.startswith(('Sig', 'State')))
+        except OSError:
+            pass
+        proc.kill()
+        proc.wait()
+        pytest.fail(f'the child is still alive after {timeout}s ({status or "no /proc"})')
 
 
 def _spawn(random_path, tail):
@@ -802,7 +824,7 @@ def _spawn(random_path, tail):
 def test_crash_leaves_data_but_next_open_removes_it(random_path):
     proc = _spawn(random_path, "os.kill(os.getpid(), 9)\n")
     orphan = proc.stdout.readline().strip()
-    proc.wait()
+    _wait(proc)
     assert proc.returncode == -9
     assert os.path.isdir(orphan)                    # nothing can be done in the process itself
     assert os.path.basename(orphan).startswith('.coff_%s_' % proc.pid)
@@ -849,7 +871,7 @@ def test_signal_wipes_clear_data(random_path, sig):
     clear = proc.stdout.readline().strip()
     assert os.path.isdir(clear)
     os.kill(proc.pid, getattr(signal, sig))
-    proc.wait(timeout=10)
+    _wait(proc)
     assert proc.returncode == -getattr(signal, sig)      # still dies of the signal
     assert not os.path.exists(clear)
 
@@ -857,7 +879,7 @@ def test_signal_wipes_clear_data(random_path, sig):
 def test_exit_without_close_wipes_clear_data(random_path):
     proc = _spawn(random_path, "")
     clear = proc.stdout.readline().strip()
-    proc.wait(timeout=10)
+    _wait(proc)
     assert proc.returncode == 0
     assert not os.path.exists(clear)
 
@@ -1259,12 +1281,16 @@ def test_cli_password_prompted_is_stored_and_never_echoed(coffer_conf):
     assert _stored_password(coffer_conf) == 's3cret-prompted'
 
 
-def test_cli_password_confirmation_mismatch_stores_nothing(coffer_conf):
+def test_cli_password_confirmation_mismatch_asks_again(coffer_conf):
+    """A typo is not stored : the prompt starts again, and only a confirmed password is kept.
+
+    The input always ends with a matching pair : with some versions of click an exhausted
+    input makes the prompt loop forever instead of aborting."""
     base = ['--conf', coffer_conf, '--coffer', 'test', '--name', 'n', '--owner', 'o']
-    result = CliRunner().invoke(_pwd_cli().add, base, input='one\ntwo\n' * 5)
-    assert result.exit_code != 0
-    with pytest.raises(Exception):
-        _stored_password(coffer_conf)
+    result = CliRunner().invoke(_pwd_cli().add, base, input='one\ntwo\nthree\nthree\n')
+    assert result.exit_code == 0, result.output
+    assert 'do not match' in result.output
+    assert _stored_password(coffer_conf) == 'three'
 
 
 def test_cli_password_on_command_line_still_works_but_warns(coffer_conf):
