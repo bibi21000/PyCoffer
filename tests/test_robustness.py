@@ -17,6 +17,7 @@ import textwrap
 from unittest import mock
 
 import pytest
+from filelock import FileLock
 
 from cofferfile import CHUNK_SIZE
 from naclfile.tar import TarFile as StoreTarFile
@@ -576,3 +577,84 @@ def test_read_in_the_same_session_as_write(name, mode, random_path):
     assert Path(os.path.join(out, 'first')).read_bytes() == b'first+more'
     assert Path(os.path.join(random_path, 'one', 'first')).read_bytes() == b'first+more'
     assert read_all(cls, fname, keys)['first'] == b'first+more'
+
+
+# --------------------------------------------------------------------------
+# The lock file is removed on close : this must never let two processes in
+# --------------------------------------------------------------------------
+
+def test_lock_removal_never_lets_two_holders_in(random_path, monkeypatch):
+    """Replay of the interleaving which lost updates on a loaded machine.
+
+    P1 closes while P2 waits for the lock and P3 arrives after the lock file
+    was removed. If the file is removed after the lock is released, P2 gets the
+    lock of a file which doesn't exist anymore while P3 creates another one :
+    both are inside, and one overwrites the other."""
+    import threading
+    import time
+
+    fname = os.path.join(random_path, 'race.coffer')
+    with CofferNull(fname, mode='w') as ff:
+        ff.write(b'x', 'a')
+
+    real_remove = os.remove
+
+    def slow_remove(path, *args, **kwargs):
+        if str(path).endswith('.lock'):
+            time.sleep(0.3)                     # widen the window around the removal
+        return real_remove(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, 'remove', slow_remove)
+    events = []
+    t0 = time.monotonic()
+
+    def worker(name, start, hold):
+        time.sleep(start)
+        with CofferNull(fname, mode='a', lock_timeout=30):
+            events.append((time.monotonic() - t0, name, 'enter'))
+            time.sleep(hold)
+            events.append((time.monotonic() - t0, name, 'exit'))
+
+    threads = [threading.Thread(target=worker, args=a)
+        for a in (('P1', 0.0, 0.3), ('P2', 0.1, 1.2), ('P3', 0.9, 0.2))]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+
+    inside = set()
+    for _, name, what in sorted(events):
+        if what == 'enter':
+            assert not inside, f'{name} entered while {inside} was inside'
+            inside.add(name)
+        else:
+            inside.discard(name)
+    assert len(events) == 6
+    assert not os.path.exists(fname + '.lock')
+
+
+def test_lock_descriptor_is_available_from_filelock(random_path):
+    """The check of the lock needs the descriptor held by filelock (an internal).
+    If a new version of filelock hides it, the check would silently be skipped : fail loudly instead."""
+    from pycoffer import _locked_fd
+    lock = FileLock(os.path.join(random_path, 'x.lock'))
+    with lock:
+        fd = _locked_fd(lock)
+        assert isinstance(fd, int)
+        assert os.fstat(fd).st_ino == os.stat(lock.lock_file).st_ino
+
+
+def test_lock_of_a_removed_file_is_not_kept(random_path):
+    """If the lock file is removed while we wait for it, we lock the new one"""
+    from pycoffer import _lock_is_current
+    path = os.path.join(random_path, 'l.lock')
+    lock = FileLock(path)
+    lock.acquire()
+    try:
+        assert _lock_is_current(lock) is True
+        os.remove(path)
+        assert _lock_is_current(lock) is False               # removed
+        Path(path).write_text('')
+        assert _lock_is_current(lock) is False               # replaced by another file
+    finally:
+        lock.release()

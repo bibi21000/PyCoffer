@@ -94,7 +94,8 @@ def test_config_generate(random_path, random_name):
 
     assert Config.generate('test', type='market', filename='tests/pycofferrc') is not None
 
-    conf = Config('tests/pycofferrc')
+    # A sample file of the repository : git can't keep it in 600, so don't check its rights here
+    conf = Config('tests/pycofferrc', chkmode=False)
     assert conf.generate('test', type='market') is not None
 
     assert conf.coffer('confidential') is not None

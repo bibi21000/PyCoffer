@@ -42,7 +42,7 @@ from cofferfile import (
     _open_cls,
     read_format_info,
 )
-from filelock import FileLock
+from filelock import FileLock, Timeout
 
 from . import safepickle
 from .plugins import Plugin, PluginNotFoundError
@@ -103,6 +103,35 @@ class InsecureCofferWarning(UserWarning):
     guaranties of a real coffer (no encryption, public metadata, ...).
     To silence it in your tests :
     ``warnings.simplefilter('ignore', InsecureCofferWarning)``."""
+
+
+def _locked_fd(lock):
+    """The descriptor held by a locked ``filelock`` lock, or None if this version of filelock doesn't tell.
+
+    It is an internal of filelock : ``tests/test_robustness.py`` fails if a new version hides it."""
+    fd = getattr(getattr(lock, '_context', None), 'lock_file_fd', None)
+    if fd is None:
+        fd = getattr(lock, '_lock_file_fd', None)       # filelock < 3.12
+    return fd
+
+
+def _lock_is_current(lock):
+    """True if the lock we hold is on the file which is at the path of the lock.
+
+    The lock file is removed when a coffer is closed : someone who was waiting
+    can get the lock of a file which doesn't exist anymore (while another
+    process creates a new one and locks it too). Such a lock is worth nothing."""
+    if os.name != 'posix':  # pragma: no cover
+        return True
+    fd = _locked_fd(lock)
+    if fd is None:
+        return True
+    try:
+        on_disk = os.stat(lock.lock_file)
+    except FileNotFoundError:
+        return False
+    held = os.fstat(fd)
+    return (on_disk.st_dev, on_disk.st_ino) == (held.st_dev, held.st_ino)
 
 
 def _makedirs_private(path, mode=0o700):
@@ -536,11 +565,17 @@ class Coffer:
 
     def _flock_acquire(self):
         """Acquire the file lock depending of lock type"""
-        if self.lock_type == 'w':
-            if self.mode != READ:
-                self._lockfile.acquire()
-        else:
+        if self.lock_type == 'w' and self.mode == READ:
+            return
+        # The lock file is removed when a coffer is closed : if what we locked
+        # is not the file of the path anymore, someone else may lock another
+        # one at the same time. Try again, on the new file.
+        for _ in range(100):
             self._lockfile.acquire()
+            if _lock_is_current(self._lockfile) is True:
+                return
+            self._lockfile.release()
+        raise Timeout(self._lockfile.lock_file)  # pragma: no cover
 
     def _flock_release(self):
         """Release the file lock"""
@@ -565,14 +600,28 @@ class Coffer:
         if self.lock_type == 'w' and self.mode == READ:
             # No lock taken : the lock file belongs to someone else
             return
+        lock_file = self._lockfile.lock_file
+        if self._lockfile.is_locked is not True:
+            # We don't hold it : the lock file belongs to someone else
+            return
+        if os.name == 'posix':
+            # Remove the file BEFORE releasing the lock : the processes which are
+            # waiting get the lock of a removed file and notice it (see _flock_acquire).
+            # Removed after the release, a new process could lock a new file while
+            # one of them locks the old one : two holders.
+            try:
+                os.remove(lock_file)
+            except OSError:  # pragma: no cover
+                pass
         try:
             self._flock_release()
         except Exception:  # pragma: no cover
             log.debug("Can't release lock", exc_info=True)
-        if os.path.isfile(self._lockfile.lock_file) is True:
+        if os.name != 'posix' and os.path.isfile(lock_file) is True:  # pragma: no cover
+            # Windows can't remove a file which is open
             try:
-                os.remove(self._lockfile.lock_file)
-            except OSError:  # pragma: no cover
+                os.remove(lock_file)
+            except OSError:
                 pass
 
     @classmethod
