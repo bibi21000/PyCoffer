@@ -7,15 +7,30 @@ __email__ = 'bibi21000@gmail.com'
 import logging
 import os
 import time
+from typing import ClassVar
 
 from cofferfile.decorator import reify
 
-from . import CliInterface, CofferPlugin
+from . import CliInterface, CofferPlugin, ProfileInterface
 
 log = logging.getLogger( __name__ )
 
-class Rsync(CofferPlugin, CliInterface):
+class Rsync(CofferPlugin, CliInterface, ProfileInterface):
     desc = "Rsync"
+    profile_params: ClassVar[dict] = {
+        'source': 'The file or directory to synchronise.',
+        'target': 'The target in coffer (default : the basename of source).',
+    }
+    profile_required = ('source',)
+
+    def profile_run(self, dry=False, source=None, target=None):
+        """Synchronise ``source`` in coffer (step of a profile)"""
+        if not os.path.exists(source):
+            raise FileNotFoundError(f"rsync source not found : {source}")
+        ret = self.rsync(source, target, dry=dry)
+        if dry is False:
+            ret = list(ret) or ['nothing to do']
+        return ret
 
     @reify
     def _imp_lib_cli(cls):

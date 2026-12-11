@@ -5,14 +5,31 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import os
+from typing import ClassVar
 
 from cofferfile.decorator import reify
 
-from . import CliInterface, OtherPlugin
+from . import CliInterface, OtherPlugin, ProfileInterface
 
 
-class Crypt(OtherPlugin, CliInterface):
+class Crypt(OtherPlugin, CliInterface, ProfileInterface):
     desc = "Encrypt/decrypt external files with key's coffer"
+    profile_mode = 'r'
+    profile_params: ClassVar[dict] = {
+        'source': 'The file to encrypt (or to decrypt).',
+        'target': 'The file to write.',
+        'action': "'encrypt' (default) or 'decrypt'.",
+    }
+    profile_required = ('source', 'target')
+
+    def profile_run(self, dry=False, source=None, target=None, action='encrypt'):
+        """Encrypt or decrypt a file (step of a profile)"""
+        if action not in ('encrypt', 'decrypt'):
+            raise ValueError(f"crypt action should be 'encrypt' or 'decrypt', not {action!r}")
+        if dry is True:
+            return [f'would {action} {source} in {target}']
+        getattr(self, action)(source, target)
+        return [f'{action}ed {source} in {target}']
 
     @reify
     def _imp_lib_cli(cls):

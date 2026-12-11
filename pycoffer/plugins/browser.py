@@ -24,7 +24,7 @@ from cofferfile.decorator import reify
 
 from pycoffer import main_lib
 
-from . import CliInterface, FilePlugin, PluginInfo, classproperty
+from . import CliInterface, FilePlugin, PluginInfo, ProfileInterface, classproperty
 
 log = logging.getLogger(__name__)
 
@@ -89,8 +89,15 @@ class BrowserInfo(BrowserInfoPublic):
             owner=self.owner, ctime=self.ctime, mtime=self.mtime)
 
 
-class Browser(FilePlugin, CliInterface):
+class Browser(FilePlugin, CliInterface, ProfileInterface):
     """The base class for the browser plugins"""
+
+    profile_params: ClassVar[dict] = {
+        'profile': 'The browser profile directory (default : the default profile of this platform).',
+        'categories': 'The categories to import, a list (default : every category found).',
+        'passwords': 'A CSV file of passwords exported by the browser (they can\'t be read from the profile).',
+        'replace': 'Replace entries with the same (category, name) (default : true).',
+    }
 
     categories = ()
     """The categories of data managed by the plugin."""
@@ -247,6 +254,36 @@ class Browser(FilePlugin, CliInterface):
             raise FileNotFoundError(path)
         handler = getattr(self, f'_import_{category}')
         return handler(path, replace=replace)
+
+    def profile_run(self, dry=False, profile=None, categories=(), passwords=None, replace=True):
+        """Import the data of a browser profile directory (step of a profile)"""
+        if isinstance(categories, str):
+            categories = [categories]
+        categories = list(categories or ())
+        for category in categories:
+            if category not in self.categories:
+                raise ValueError(f"Unknown {self.plugin_name} category {category!r} : "
+                    f"should be one of {self.categories}")
+        ret = []
+        found = {}
+        # Only the exported passwords : no need of a browser profile directory
+        if not (passwords is not None and categories == ['passwords']):
+            found = self.discover(profile)
+        if passwords is not None:
+            if 'passwords' not in self.categories:
+                raise ValueError(f"{self.plugin_name} has no passwords category")
+            if not os.path.exists(passwords):
+                raise FileNotFoundError(f"{self.plugin_name} passwords file not found : {passwords}")
+            found['passwords'] = passwords
+        for category, path in self._report(found, categories):
+            if path is None:
+                ret.append(f'{category}: not available')
+            elif dry is True:
+                ret.append(f'{category}: would import {path}')
+            else:
+                count = self.import_file(category, path, replace=replace)
+                ret.append(f'{category}: imported {count} entries from {path}')
+        return ret
 
     def _report(self, found, categories):
         """Yield the (category, path) pairs to import from a discover() result"""

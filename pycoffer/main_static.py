@@ -30,6 +30,7 @@ from pycoffer.coffers import store
 from pycoffer.coffers import market
 import pycoffer.coffers.null
 
+from pycoffer import profile
 from pycoffer.plugins import Plugin
 from pycoffer.plugins import password
 from pycoffer.plugins import password_cli

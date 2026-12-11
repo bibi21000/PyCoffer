@@ -7,3 +7,4 @@ User manual
    install
    rescue
    usage
+   profile

@@ -4,6 +4,7 @@ __email__ = 'bibi21000@gmail.com'
 import datetime
 import logging
 import sys
+from typing import ClassVar
 
 from cofferfile.decorator import reify
 
@@ -130,6 +131,11 @@ class Plugin:
         """Collect plugins with cli interface"""
         return [ plg for plg in cls.collect(group=group) if issubclass(plg, CliInterface)]
 
+    @classmethod
+    def collect_profile(cls, group="cofferfile.plugin"):
+        """Collect plugins which can be run as a step of a profile"""
+        return [ plg for plg in cls.collect(group=group) if issubclass(plg, ProfileInterface)]
+
     @classproperty
     def Info(cls):
         """Factory for Info data"""
@@ -231,3 +237,28 @@ class ConfigInterface:
         raise NotImplementedError
 
 
+class ProfileInterface:
+    """The profile plugin interface.
+
+    A profile is a list of steps. Each step names a plugin (its entry point
+    name) and gives it parameters : a plugin which inherits this interface can
+    be used in a profile, without changing anything else in pycoffer.
+
+    The plugin has to implement :meth:`profile_run` and to describe its
+    parameters in :attr:`profile_params`.
+    """
+    profile_mode = 'a'
+    """The mode the coffer must be opened in to run the step : 'r' if the
+    plugin never changes the coffer, 'a' otherwise."""
+    profile_params: ClassVar[dict] = {}
+    """The parameters accepted in a step : name -> help text."""
+    profile_required = ()
+    """The names of the parameters which must be given in a step."""
+
+    def profile_run(self, dry=False, **params):
+        """Run the step, with the parameters of the profile.
+
+        With ``dry`` nothing must be changed : only tell what would be done.
+
+        :returns: a list of lines (str) describing what has been done."""
+        raise NotImplementedError

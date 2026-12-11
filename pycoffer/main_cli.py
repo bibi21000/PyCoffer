@@ -138,6 +138,98 @@ def upgrade(conf, coffer, check):
         click.echo('The coffer was already in the current format (rewritten anyway).')
 
 
+@cli.group(help='Profiles : groups of commands (sync a directory, import the data of a browser, ...) '
+    'run in one go. The profiles are described in a YAML file (see "profile plugins" for the parameters).')
+def profile():
+    pass
+
+def _load_profile(profiles, name):
+    from . import profile as plib
+    try:
+        return plib, plib.get_profile(name, profiles)
+    except plib.ProfileError as exc:
+        raise click.ClickException(str(exc)) from None
+
+@profile.command(name='ls', help='List the profiles.')
+@main_lib.opt_profiles
+def profile_ls(profiles):
+    from . import profile as plib
+    try:
+        found = plib.load_profiles(profiles)
+    except plib.ProfileError as exc:
+        raise click.ClickException(str(exc)) from None
+    print('Name', 'Coffer', 'Steps', 'Description')
+    for name in sorted(found):
+        prof = found[name]
+        print(name, prof.coffer or '-', ','.join(step.plugin for step in prof.steps), prof.description or '')
+
+@profile.command(name='show', help='Show a profile.')
+@main_lib.opt_profiles
+@click.argument('name')
+def profile_show(profiles, name):
+    import yaml
+    _, prof = _load_profile(profiles, name)
+    print(yaml.safe_dump({name: prof.to_dict()}, default_flow_style=False, sort_keys=False), end='')
+
+@profile.command(name='check', help='Check a profile (or all the profiles) without running anything.')
+@main_lib.opt_profiles
+@click.argument('name', required=False)
+def profile_check(profiles, name):
+    from . import profile as plib
+    try:
+        found = plib.load_profiles(profiles)
+        if name is not None:
+            found = {name: plib.get_profile(name, profiles)}
+        for prof in found.values():
+            plib.validate(prof)
+    except plib.ProfileError as exc:
+        raise click.ClickException(str(exc)) from None
+    click.echo(f'{len(found)} profile(s) valid.')
+
+@profile.command(name='plugins', help='List the plugins usable in a profile, with their parameters.')
+def profile_plugins():
+    from . import profile as plib
+    for pname, plgcls in sorted(plib.plugins_for_profile().items()):
+        print(f'{pname} : {plgcls.desc}')
+        for key, doc in plgcls.profile_params.items():
+            required = ' (required)' if key in plgcls.profile_required else ''
+            print(f'    {key}{required} : {doc}')
+
+@profile.command(name='run', help='Run a profile. Every step is checked before the first one is run.')
+@main_lib.opt_configuration
+@main_lib.opt_coffer
+@main_lib.opt_profiles
+@click.argument('name')
+@click.option("--dry", is_flag=True, default=False,
+    help="Don't change anything, only show what each step would do.")
+@click.option("--keep-going", is_flag=True, default=False,
+    help="Run the next steps when one fails (default : stop at the first failure).")
+@click.pass_context
+def profile_run(ctx, conf, coffer, profiles, name, dry, keep_going):
+    from click.core import ParameterSource
+    plib, prof = _load_profile(profiles, name)
+    # The coffer : --coffer, else the one of the profile, else the default
+    if ctx.get_parameter_source('coffer') != ParameterSource.COMMANDLINE and prof.coffer is not None:
+        coffer = prof.coffer
+    try:
+        results = plib.run_profile(lambda mode: main_lib.open_coffer(conf, coffer, mode),
+            prof, dry=dry, keep_going=keep_going)
+    except plib.ProfileError as exc:
+        raise click.ClickException(str(exc)) from None
+    failed = 0
+    for result in results:
+        click.echo(f'[{result.step.index}/{len(prof.steps)}] {result.step.plugin}')
+        for line in result.lines:
+            click.echo(f'    {line}')
+        if not result.ok:
+            failed += 1
+            click.echo(f'    ERROR {result.error}', err=True)
+    skipped = len(prof.steps) - len(results)
+    if skipped:
+        click.echo(f'{skipped} step(s) not run after the failure.', err=True)
+    if failed or skipped:
+        raise click.exceptions.Exit(1)
+
 @cli.group(help='Check tools.')
 def check():
     pass

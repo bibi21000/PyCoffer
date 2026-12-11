@@ -37,6 +37,13 @@ opt_configuration = click.option('-c', "--conf",
     default=defconffile
 )
 
+defprofilesfile = os.path.join(os.path.expanduser("~"), ".pycoffer-profiles.yml")
+opt_profiles = click.option('-P', "--profiles",
+    help="The profiles file.",
+    show_default=True,
+    default=defprofilesfile
+)
+
 defaults = Config.Defaults(defconffile)
 
 opt_coffer = click.option('-f', "--coffer",

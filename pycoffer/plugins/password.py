@@ -6,10 +6,12 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import datetime
+import os
+from typing import ClassVar
 
 from cofferfile.decorator import reify
 
-from . import CliInterface, FilePlugin, PluginInfo, classproperty
+from . import CliInterface, FilePlugin, PluginInfo, ProfileInterface, classproperty
 
 
 class PasswordInfoPublic(PluginInfo):
@@ -35,8 +37,23 @@ class PasswordInfo(PasswordInfoPublic):
         return PasswordInfoPublic(name=self.name, username=self.username, url=self.url, note=self.note, owner=self.owner)
 
 
-class Password(FilePlugin, CliInterface):
+class Password(FilePlugin, CliInterface, ProfileInterface):
     desc = "Manage password in coffer"
+    profile_params: ClassVar[dict] = {
+        'file': 'The CSV file exported by Chrome.',
+        'replace': 'Replace the passwords which already exist (default : true).',
+    }
+    profile_required = ('file',)
+
+    def profile_run(self, dry=False, file=None, replace=True):
+        """Import the passwords exported by Chrome (step of a profile)"""
+        if not os.path.exists(file):
+            raise FileNotFoundError(f"passwords file not found : {file}")
+        if dry is True:
+            return [f'would import passwords from {file}']
+        before = len(self.store)
+        self.import_chrome(file, replace=replace)
+        return [f'imported passwords from {file} ({len(self.store) - before} new)']
     arcname = '.plugins/passwd'
     store_classes = (PasswordInfo, PasswordInfoPublic)
 
