@@ -182,7 +182,7 @@ planned in Part 3).
 | D7 | Offline notice + auto-generated paper checksums | **P1** | 1 d | D2, D3 |
 | D8 | CI: reproducible builds (`.pyz`, extractor, vectors) + release artifacts | **P2** | 1–2 d | D1, D6 |
 | D9 | 2-of-3 Shamir split of the master key | **P2** | 2 d | D5 |
-| D10 | **Survival plugin**: one-command key build from a profile (`make rescue-key` becomes a profile step) | **P1** | 2–3 d | D2, D3 |
+| D10 | **Survival plugin**: one-command key build from a profile — first version: build + drill (no runtimes yet) | **P1** | 2–3 d | D2, D3 |
 
 **Realistic total: ~4 weeks part-time.**
 
@@ -353,9 +353,26 @@ restore it. Protects against both loss and corruption of one share.
 The paper sheet (key C) also records the **pinned KDF profile** of the
 survival coffers — it is a decryption datum, like the passphrase (L12).
 
-#### D10 — Survival plugin: one-command key build (P1)
+#### D10 — Survival plugin: one-command key build (P1) — **first version implemented**
 
-Do not invent new machinery: the existing profiles system
+Implemented: the `survival` plugin (`pycoffer/plugins/survival.py`, entry
+point `cofferfile.plugin` → `survival`, CLI `pycoffer.plugins.survival_cli`)
+with two commands —
+
+- **`survival build`**: copies the `survival` coffers of a configuration,
+  writes `NOTICE.md` (build date, coffers, pinned KDF profile, restore
+  procedure), copies the profiles file (`survival-profile.yml`) and generates
+  `MANIFEST.sha256`, then drills the key (`--no-drill` to skip);
+- **`survival drill`**: verifies every checksum of the manifest, detects
+  extra/missing files, does a round trip in a temporary `survival` coffer and
+  opens every coffer known from the configuration read-only (integrity).
+
+Usable as a profile step (declared `profile_mode = 'r'`, so it is allowed in
+the read-only mode, L11) — the one-command build works today with what the
+repo already has. Still to wire when their phases land: the layer-2 runtimes
+copy (D1) and the extractor + vectors copy (D6).
+
+The design (unchanged): the existing profiles system
 (`pycoffer/profile.py`, `~/.pycoffer-profiles.yml`) already chains plugin
 steps on a coffer. The split is:
 
@@ -380,17 +397,18 @@ survival-key:
       drill: true
 ```
 
-The `survival` step: downloads/caches the layer-2 runtimes (D1), creates the
-coffers with the `survival` type (D4b), copies the extractor + versioned
-vectors (D6), generates `MANIFEST.sha256` and the notice (D7), **copies the
-profile itself onto the key**, then runs the drill (D3) and refuses to finish
-silently on failure. Single command, but every brick stays independently
+The `survival` step: copies the survival coffers (D4b type), writes the
+notice (first version of D7) and the manifest, **copies the profile itself
+onto the key**, then runs the drill and refuses to finish silently on
+failure. Still to wire: the layer-2 runtimes (D1) and the extractor +
+versioned vectors (D6). Single command, but every brick stays independently
 testable.
 
-In rescue/drill mode the plugin only accepts read-only steps (L11) — the
-profiles engine enforces it: `run_profile(..., read_only=True)` validates the
-whole profile before opening the coffer and rejects any step whose plugin is
-not `profile_mode == 'r'`.
+In rescue/drill mode the profiles engine enforces read-only steps (L11):
+`run_profile(..., read_only=True)` validates the whole profile before opening
+the coffer and rejects any step whose plugin is not `profile_mode == 'r'`.
+The `survival` step declares `profile_mode = 'r'` (it never changes the
+coffer), so a key can be rebuilt even in read-only mode.
 
 ---
 
@@ -474,8 +492,8 @@ When nothing else runs anymore:
 
 ---
 
-*Working specification — last updated after the `survival` coffer type
-(D4b, implemented) and the KDF-pinning guard (L12, implemented). Earlier
-revisions: three-layer architecture, format-evolution policy, one-command
-survival plugin, multi-compiler CI. Phase changes go in the Part 3 table;
-security audits in [AUDITS.md](AUDITS.md).*
+*Working specification — last updated after the survival plugin first version
+(D10: build + drill, implemented). Earlier implementations: the `survival`
+coffer type (D4b), the KDF-pinning guard (L12), the read-only profiles mode
+(L11), the multi-compiler CI for the extractor skeleton. Phase changes go in
+the Part 3 table; security audits in [AUDITS.md](AUDITS.md).*

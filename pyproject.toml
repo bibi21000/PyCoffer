@@ -63,6 +63,7 @@ firefox = "pycoffer.plugins.firefox:Firefox"
 thunderbird = "pycoffer.plugins.thunderbird:Thunderbird"
 crypt = "pycoffer.plugins.crypt:Crypt"
 rsync = "pycoffer.plugins.rsync:Rsync"
+survival = "pycoffer.plugins.survival:Survival"
 fido = "pycoffer.plugins.fido:Fido"
 
 [project.optional-dependencies]

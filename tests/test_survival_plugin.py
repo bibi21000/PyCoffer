@@ -1,0 +1,180 @@
+"""Tests for the survival plugin (see SURVIVAL_KEY.md, D10)
+
+"""
+import os
+
+import pytest
+import yaml
+from click.testing import CliRunner
+
+import pycoffer.plugins.survival_cli
+from pycoffer import main_lib
+from pycoffer import profile as plib
+from pycoffer.config import Config
+from pycoffer.plugins.survival import Survival, SurvivalError
+
+
+@pytest.fixture
+def env(random_path):
+    """A survival coffer (and its configuration), a profiles file helper"""
+    confdict = Config.generate('surv', type='survival',
+        location=os.path.join(random_path, 'surv.coffer'))
+    conffile = os.path.join(random_path, 'test.conf')
+    with open(conffile, 'wt') as f:
+        yaml.safe_dump(confdict, f)
+    os.chmod(conffile, 0o600)
+    with main_lib.open_coffer(conffile, 'surv', 'wb') as ff:
+        ff.write(b'init', 'init.data')
+
+    class Env:
+        pass
+    e = Env()
+    e.path = random_path
+    e.conf = conffile
+    e.target = os.path.join(random_path, 'key')
+    e.profiles = os.path.join(random_path, 'profiles.yml')
+
+    def write(profiles):
+        with open(e.profiles, 'wt') as f:
+            yaml.safe_dump(profiles, f)
+    e.write = write
+    return e
+
+
+def test_build_creates_the_layout(env):
+    lines = Survival().build(env.target, conf=env.conf, drill=False)
+    assert any('coffer surv: copied' in line for line in lines)
+    assert os.path.isfile(os.path.join(env.target, 'coffers', 'surv.coffer'))
+    with open(os.path.join(env.target, 'MANIFEST.sha256')) as f:
+        assert 'coffers/surv.coffer' in f.read()
+    with open(os.path.join(env.target, 'NOTICE.md')) as f:
+        notice = f.read()
+    assert 'surv.coffer' in notice
+    assert 'KDF profile pinned : 3' in notice
+    assert 'keys are NOT on this key' in notice
+
+
+def test_build_copies_the_profiles_file(env):
+    env.write({'survival-key': {'steps': [{'plugin': 'survival', 'target': env.target}]}})
+    lines = Survival().build(env.target, conf=env.conf, profiles=env.profiles, drill=False)
+    assert any('survival-profile.yml: copied' in line for line in lines)
+    assert os.path.isfile(os.path.join(env.target, 'survival-profile.yml'))
+
+
+def test_build_without_survival_coffers_raises(env, random_path):
+    confdict = Config.generate('banked', type='bank',
+        location=os.path.join(random_path, 'banked.coffer'))
+    conffile = os.path.join(random_path, 'bank.conf')
+    with open(conffile, 'wt') as f:
+        yaml.safe_dump(confdict, f)
+    os.chmod(conffile, 0o600)
+    with pytest.raises(SurvivalError, match='no survival coffer'):
+        Survival().build(env.target, conf=conffile)
+
+
+def test_build_with_unknown_coffer_raises(env):
+    with pytest.raises(SurvivalError, match='not found in the configuration'):
+        Survival().build(env.target, conf=env.conf, coffers=['nothere'])
+
+
+def test_build_without_configuration_raises(env):
+    with pytest.raises(SurvivalError, match='not found'):
+        Survival().build(env.target, conf=os.path.join(env.path, 'nothere.conf'))
+
+
+def test_drill_ok(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    lines = Survival().drill(env.target, conf=env.conf)
+    assert any('MANIFEST.sha256: ' in line and 'verified' in line for line in lines)
+    assert any('round trip: ok' in line for line in lines)
+    assert any('coffer surv: integrity ok' in line for line in lines)
+
+
+def test_drill_without_conf_skips_the_coffers(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    lines = Survival().drill(env.target)
+    assert any('not verified (no configuration given)' in line for line in lines)
+
+
+def test_drill_detects_tampering(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    with open(os.path.join(env.target, 'NOTICE.md'), 'at') as f:
+        f.write('tampered\n')
+    with pytest.raises(SurvivalError, match='checksum mismatch'):
+        Survival().drill(env.target, conf=env.conf)
+
+
+def test_drill_detects_extra_file(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    with open(os.path.join(env.target, 'extra.txt'), 'wt') as f:
+        f.write('extra')
+    with pytest.raises(SurvivalError, match='not listed in the manifest'):
+        Survival().drill(env.target, conf=env.conf)
+
+
+def test_drill_detects_missing_file(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    os.remove(os.path.join(env.target, 'coffers', 'surv.coffer'))
+    with pytest.raises(SurvivalError, match='missing'):
+        Survival().drill(env.target, conf=env.conf)
+
+
+def test_drill_needs_a_build(env):
+    with pytest.raises(SurvivalError, match='build the key first'):
+        Survival().drill(env.target, conf=env.conf)
+
+
+def test_profile_step(env):
+    env.write({'survival-key': {'steps': [
+        {'plugin': 'survival', 'target': env.target, 'conf': env.conf},
+    ]}})
+    prof = plib.get_profile('survival-key', env.profiles)
+    results = plib.run_profile(lambda mode: main_lib.open_coffer(env.conf, 'surv', mode), prof)
+    assert all(r.ok for r in results)
+    assert os.path.isfile(os.path.join(env.target, 'MANIFEST.sha256'))
+
+
+def test_profile_step_in_read_only_mode(env):
+    env.write({'survival-key': {'steps': [
+        {'plugin': 'survival', 'target': env.target, 'conf': env.conf},
+    ]}})
+    prof = plib.get_profile('survival-key', env.profiles)
+    results = plib.run_profile(lambda mode: main_lib.open_coffer(env.conf, 'surv', mode),
+        prof, read_only=True)
+    assert all(r.ok for r in results)
+    assert os.path.isfile(os.path.join(env.target, 'MANIFEST.sha256'))
+
+
+def test_profile_step_dry(env):
+    env.write({'survival-key': {'steps': [
+        {'plugin': 'survival', 'target': env.target, 'conf': env.conf},
+    ]}})
+    prof = plib.get_profile('survival-key', env.profiles)
+    results = plib.run_profile(lambda mode: main_lib.open_coffer(env.conf, 'surv', mode),
+        prof, dry=True)
+    assert any('would build the survival key' in line for line in results[0].lines)
+    assert not os.path.exists(env.target)
+
+
+def test_cli_build_and_drill(env):
+    env.write({'survival-key': {'steps': [{'plugin': 'survival', 'target': env.target}]}})
+    runner = CliRunner()
+    result = runner.invoke(pycoffer.plugins.survival_cli.build,
+        ['--conf', env.conf, '--target', env.target, '--profiles', env.profiles])
+    assert result.exit_code == 0, result.output
+    assert 'coffer surv: copied' in result.output
+    assert 'round trip: ok' in result.output
+    result = runner.invoke(pycoffer.plugins.survival_cli.drill,
+        ['--conf', env.conf, env.target])
+    assert result.exit_code == 0, result.output
+    assert 'integrity ok' in result.output
+
+
+def test_cli_drill_failure(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    with open(os.path.join(env.target, 'NOTICE.md'), 'at') as f:
+        f.write('tampered\n')
+    result = CliRunner().invoke(pycoffer.plugins.survival_cli.drill,
+        ['--conf', env.conf, env.target])
+    assert result.exit_code != 0
+    assert 'checksum mismatch' in result.output
