@@ -23,14 +23,17 @@ def cli():
     help='Comma separated list of the survival coffers to copy (default : all).')
 @click.option('-P', '--profiles', default=None,
     help='The profiles file to copy on the key.')
+@click.option('-E', '--extractor', default=None,
+    help='The directory of the layer 3 extractor sources '
+         '(default : the extractor/ directory of the sources tree).')
 @click.option('--no-drill', is_flag=True, default=False,
     help="Don't drill the key after the build.")
-def build(conf, target, coffers, profiles, no_drill):
+def build(conf, target, coffers, profiles, extractor, no_drill):
     plg = Survival()
     try:
         lines = plg.build(target, conf=conf,
             coffers=[name.strip() for name in coffers.split(',')] if coffers else None,
-            profiles=profiles, drill=not no_drill)
+            profiles=profiles, extractor=extractor, drill=not no_drill)
     except SurvivalError as exc:
         raise click.ClickException(str(exc)) from None
     for line in lines:

@@ -61,6 +61,41 @@ def test_build_copies_the_profiles_file(env):
     assert os.path.isfile(os.path.join(env.target, 'survival-profile.yml'))
 
 
+def test_build_copies_the_extractor_recipe(env):
+    lines = Survival().build(env.target, conf=env.conf, drill=False)
+    assert any('extractor: copied (layer 3' in line for line in lines)
+    for fname in ('extractor.c', 'tweetnacl.c', 'tweetnacl.h',
+            'zstddeclib.c', 'zstd.h', 'FORMAT.md', 'BUILD.txt'):
+        assert os.path.isfile(os.path.join(env.target, 'extractor', fname)), fname
+    assert os.path.isfile(os.path.join(env.target, 'extractor', 'vectors', 'v1', 'coffer.bin'))
+    assert os.path.isfile(os.path.join(env.target, 'extractor', 'vectors', 'v1', 'ANSWER.txt'))
+    with open(os.path.join(env.target, 'MANIFEST.sha256')) as f:
+        manifest = f.read()
+    assert 'extractor/extractor.c' in manifest
+    assert 'extractor/vectors/v1/ANSWER.txt' in manifest
+    with open(os.path.join(env.target, 'NOTICE.md')) as f:
+        notice = f.read()
+    assert 'cc extractor/*.c -o extractor' in notice
+    assert '--selftest extractor/vectors' in notice
+    assert 'extract coffers/<name>.coffer' in notice
+
+
+def test_build_with_unknown_extractor_dir_raises(env, random_path):
+    with pytest.raises(SurvivalError, match='extractor sources not found'):
+        Survival().build(env.target, conf=env.conf, drill=False,
+            extractor=os.path.join(random_path, 'nothere'))
+
+
+def test_build_with_incomplete_extractor_dir_raises(env, random_path):
+    incomplete = os.path.join(random_path, 'incomplete')
+    os.makedirs(incomplete)
+    with open(os.path.join(incomplete, 'extractor.c'), 'wt') as f:
+        f.write('int main(void) { return 0; }\n')
+    with pytest.raises(SurvivalError, match='missing extractor file'):
+        Survival().build(env.target, conf=env.conf, drill=False,
+            extractor=incomplete)
+
+
 def test_build_without_survival_coffers_raises(env, random_path):
     confdict = Config.generate('banked', type='bank',
         location=os.path.join(random_path, 'banked.coffer'))

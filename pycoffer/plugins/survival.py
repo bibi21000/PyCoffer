@@ -41,6 +41,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         'conf': 'The pycoffer configuration file (default : the one of the command).',
         'coffers': 'The list of the survival coffers to copy (default : all the survival coffers of the configuration).',
         'profiles': 'The profiles file to copy on the key (default : none).',
+        'extractor': 'The directory of the layer 3 extractor sources (default : the extractor/ directory of the sources tree, see SURVIVAL_KEY.md D2).',
         'drill': 'Run the drill after the build (default : true).',
     }
     profile_required = ('target',)
@@ -49,14 +50,19 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     NOTICE = 'NOTICE.md'
     PROFILE_COPY = 'survival-profile.yml'
     COFFERS_DIR = 'coffers'
+    EXTRACTOR_DIR = 'extractor'
+    EXTRACTOR_FILES = (
+        'extractor.c', 'tweetnacl.c', 'tweetnacl.h',
+        'zstddeclib.c', 'zstd.h', 'FORMAT.md', 'BUILD.txt',
+    )
 
     def profile_run(self, dry=False, target=None, conf=None, coffers=None,
-            profiles=None, drill=True):
+            profiles=None, extractor=None, drill=True):
         """Build (and drill) the survival key (step of a profile)"""
         if dry is True:
             return [f'would build the survival key in {target}']
         return self.build(target, conf=conf, coffers=coffers,
-            profiles=profiles, drill=drill)
+            profiles=profiles, extractor=extractor, drill=drill)
 
     @reify
     def _imp_lib_cli(cls):
@@ -90,13 +96,60 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                 ret.append((section, coff))
         return ret
 
-    def build(self, target, conf=None, coffers=None, profiles=None, drill=True):
-        """Build the survival key in ``target``.
+    @classmethod
+    def default_extractor_dir(cls):
+        """The layer 3 sources directory of the sources tree, or None.
 
-        Copies the survival coffers of the configuration, writes the notice,
+        Works when pycoffer runs from its sources (or an editable install) :
+        the ``extractor/`` directory sits next to the ``pycoffer/`` package.
+        A wheel install must pass the directory explicitly (``extractor=``)."""
+        import pycoffer
+        candidate = os.path.join(os.path.dirname(os.path.dirname(
+            os.path.abspath(pycoffer.__file__))), 'extractor')
+        if os.path.isfile(os.path.join(candidate, 'extractor.c')):
+            return candidate
+        return None
+
+    def _copy_extractor(self, src, target):
+        """Copy the layer 3 recipe (TEXT ONLY, see SURVIVAL_KEY.md D2)"""
+        if not os.path.isfile(os.path.join(src, 'extractor.c')):
+            raise SurvivalError(
+                f'extractor sources not found in {src} : pass the directory '
+                'which holds extractor.c (extractor= ...)')
+        dst = os.path.join(target, self.EXTRACTOR_DIR)
+        os.makedirs(dst, exist_ok=True)
+        count = 0
+        for fname in self.EXTRACTOR_FILES:
+            path = os.path.join(src, fname)
+            if not os.path.isfile(path):
+                raise SurvivalError(f'missing extractor file : {path}')
+            shutil.copyfile(path, os.path.join(dst, fname))
+            count += 1
+        vectors = os.path.join(src, 'vectors')
+        if not os.path.isdir(vectors):
+            raise SurvivalError(f'missing extractor vectors : {vectors}')
+        for root, dirs, files in os.walk(vectors):
+            dirs.sort()
+            rel = os.path.relpath(root, src)
+            os.makedirs(os.path.join(dst, rel), exist_ok=True)
+            for fname in sorted(files):
+                shutil.copyfile(os.path.join(root, fname),
+                    os.path.join(dst, rel, fname))
+                count += 1
+        return count
+
+    def build(self, target, conf=None, coffers=None, profiles=None,
+            extractor=None, drill=True):
+        """Build the survival key in ``target`` (the recipe of SURVIVAL_KEY.md D2).
+
+        Copies the survival coffers of the configuration, the layer 3
+        extractor sources with their golden vectors, writes the notice,
         the copy of the profiles file and the manifest of checksums, then
-        drills the key (unless ``drill`` is False).
+        drills the key (unless ``drill`` is False). The build refuses to
+        finish on any missing file or failed drill.
 
+        :param extractor: directory of the layer 3 sources (default : the
+            ``extractor/`` directory of the sources tree).
         :returns: the list of the report lines.
         :raises SurvivalError: when the key can't be built or doesn't pass
             the drill."""
@@ -128,6 +181,15 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                 raise SurvivalError(f'profiles file not found : {profiles}')
             shutil.copyfile(profiles, os.path.join(target, self.PROFILE_COPY))
             lines.append(f'{self.PROFILE_COPY}: copied')
+        src_extractor = extractor
+        if src_extractor is None:
+            src_extractor = self.default_extractor_dir()
+        if src_extractor is None:
+            raise SurvivalError(
+                'extractor sources not found : pass the directory which '
+                'holds extractor.c (extractor= ...)')
+        count = self._copy_extractor(src_extractor, target)
+        lines.append(f'{self.EXTRACTOR_DIR}: copied (layer 3, {count} file(s))')
         self._write_notice(target, described)
         lines.append(f'{self.NOTICE}: written')
         count = self._write_manifest(target)
@@ -192,8 +254,21 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             '1. Do not plug this key into a compromised machine : use a healthy',
             '   offline machine (ideally a live-USB).',
             f'2. Verify the checksums : sha256sum -c {self.MANIFEST}',
-            '3. Trust no reader before its self-test (see extractor/BUILD.txt).',
-            '4. Follow the full procedure of SURVIVAL_KEY.md (part 4).',
+            '3. Compile the extractor from the sources on this key (any C',
+            '   compiler, see extractor/BUILD.txt) :',
+            '',
+            '      cc extractor/*.c -o extractor',
+            '',
+            '4. Trust no reader before its self-test :',
+            '',
+            '      ./extractor --selftest extractor/vectors',
+            '',
+            '5. Extract a coffer (KEY is on your other medium, 64 hex chars or',
+            '   @keyfile) :',
+            '',
+            '      ./extractor extract coffers/<name>.coffer DEST KEY',
+            '',
+            '6. Follow the full procedure of SURVIVAL_KEY.md (part 4).',
             ''])
         with open(os.path.join(target, self.NOTICE), 'wt', encoding='utf-8') as f:
             f.write('\n'.join(out))
