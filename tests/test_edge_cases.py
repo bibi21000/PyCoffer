@@ -764,3 +764,119 @@ def test_cli_profiles_firefox_shows_names(tmp_path, monkeypatch):
     assert result.exit_code == 0
     assert '    default-release' in result.output
     assert '    dev' in result.output
+
+
+# --------------------------------------------------------------------------
+# addresses : hostile databases and limits (see AUDITS.md, report v1.0)
+# --------------------------------------------------------------------------
+
+def test_chromium_addresses_hostile_token_rows(tmp_path):
+    """NULL / blob / unknown tokens of a 'Web Data' database never break the import"""
+    path = str(tmp_path / 'Web Data')
+    conn = sqlite3.connect(path)
+    conn.execute('CREATE TABLE addresses (guid VARCHAR PRIMARY KEY, date_modified INTEGER, '
+        'use_date INTEGER, use_count INTEGER DEFAULT 0, record_type INTEGER)')
+    conn.execute('CREATE TABLE address_type_tokens (guid VARCHAR, type INTEGER, value VARCHAR)')
+    conn.execute("INSERT INTO addresses (guid, date_modified, use_date, use_count, record_type) "
+        "VALUES ('g1', 1600000000, 1600000001, 3, 0), (NULL, NULL, NULL, NULL, NULL), "
+        "('g2', NULL, NULL, NULL, NULL)")
+    conn.execute("INSERT INTO address_type_tokens (guid, type, value) VALUES "
+        "('g1', 7, 'Jane Doe'), ('g1', 7, 'Jane D.'), ('g1', 999, 'unknown'), "
+        "('g1', 3, 42), (NULL, 3, 'orphan'), ('g1', 9, NULL), ('g1', 5, x'00ff')")
+    conn.commit()
+    conn.close()
+    plg = Chrome()
+    assert plg.import_file('addresses', path) == 3
+    jane = plg.get(('addresses', 'Jane Doe; Jane D.'))
+    assert jane.data['full_name'] == 'Jane Doe; Jane D.'
+    assert jane.data['type_999'] == 'unknown'
+    assert jane.data['first_name'] == '42'
+    assert 'email' not in jane.data
+    assert 'last_name' not in jane.data
+    assert jane.data['guid'] == 'g1'
+    assert jane.data['use_count'] == 3
+    assert jane.data['date_modified'].year == 2020
+    assert plg.get(('addresses', 'address#2')).data == {'guid': 'g2'}
+    assert plg.get(('addresses', 'address')).data == {}
+
+def test_chromium_addresses_non_numeric_token_type_is_a_known_limit(tmp_path):
+    """A token type which is not a number breaks the whole import (audit finding P-3)"""
+    path = str(tmp_path / 'Web Data')
+    conn = sqlite3.connect(path)
+    conn.execute('CREATE TABLE addresses (guid VARCHAR PRIMARY KEY)')
+    conn.execute('CREATE TABLE address_type_tokens (guid VARCHAR, type INTEGER, value VARCHAR)')
+    conn.execute("INSERT INTO addresses (guid) VALUES ('g1')")
+    conn.execute("INSERT INTO address_type_tokens (guid, type, value) VALUES ('g1', 'garbage', 'x')")
+    conn.commit()
+    conn.close()
+    with pytest.raises(ValueError):
+        Chrome().import_file('addresses', path)
+
+def test_chromium_addresses_partial_layouts_and_empty(tmp_path):
+    """Missing tables of every layout are skipped, a minimal legacy row still imports"""
+    empty = str(tmp_path / 'empty')
+    conn = sqlite3.connect(empty)
+    conn.execute('CREATE TABLE autofill (name TEXT)')
+    conn.commit()
+    conn.close()
+    assert Chrome().import_file('addresses', empty) == 0
+
+    half = str(tmp_path / 'half')
+    conn = sqlite3.connect(half)
+    conn.execute('CREATE TABLE addresses (guid VARCHAR PRIMARY KEY)')
+    conn.execute("INSERT INTO addresses (guid) VALUES ('g1')")
+    conn.commit()
+    conn.close()
+    assert Chrome().import_file('addresses', half) == 0
+
+    noguid = str(tmp_path / 'noguid')
+    conn = sqlite3.connect(noguid)
+    conn.execute('CREATE TABLE autofill_profiles (company_name VARCHAR)')
+    conn.commit()
+    conn.close()
+    assert Chrome().import_file('addresses', noguid) == 0
+
+    minimal = str(tmp_path / 'minimal')
+    conn = sqlite3.connect(minimal)
+    conn.execute('CREATE TABLE autofill_profiles (guid VARCHAR PRIMARY KEY)')
+    conn.execute('CREATE TABLE autofill_profile_emails (email VARCHAR)')
+    conn.execute("INSERT INTO autofill_profiles (guid) VALUES ('g9')")
+    conn.commit()
+    conn.close()
+    plg = Chrome()
+    assert plg.import_file('addresses', minimal) == 1
+    assert plg.get(('addresses', 'address')).data == {'guid': 'g9'}
+
+def test_chromium_addresses_corrupt_database_is_refused(tmp_path):
+    """A file which is not a database surfaces the raw sqlite error (audit finding P-4)"""
+    path = str(tmp_path / 'Web Data')
+    with open(path, 'wb') as f:
+        f.write(b'not a sqlite database at all' * 10)
+    with pytest.raises(sqlite3.DatabaseError):
+        Chrome().import_file('addresses', path)
+
+def test_firefox_addresses_json_hostile(tmp_path):
+    """A malformed autofill-profiles.json imports only what it can"""
+    def write(content):
+        target = tmp_path / 'autofill-profiles.json'
+        target.write_text(content)
+        return str(target)
+
+    plg = Firefox()
+    assert plg.import_file('addresses', write('[]')) == 0
+    assert plg.import_file('addresses', write('{"version": 1}')) == 0
+    assert plg.import_file('addresses', write('{"addresses": "not-a-list"}')) == 0
+    assert plg.import_file('addresses', write('{"addresses": [1, "x", null]}')) == 0
+    with pytest.raises(ValueError):
+        plg.import_file('addresses', write('{oops'))
+    assert plg.import_file('addresses', write('{"addresses": [{"guid": "g1"}]}')) == 1
+    assert plg.get(('addresses', 'g1')).data == {'guid': 'g1'}
+    assert plg.import_file('addresses', write(json.dumps({'addresses': [
+        {'guid': 'g2', 'name': 'Ann', 'timeCreated': 1600000000000, 'timesUsed': 2},
+        {'guid': 'g2', 'name': 'Ann'},
+    ]}))) == 2
+    names = sorted(name for category, name in plg.store if category == 'addresses')
+    assert names == ['Ann', 'Ann#2', 'g1']
+    ann = plg.get(('addresses', 'Ann'))
+    assert ann.data['use_count'] == 2
+    assert ann.data['date_created'].year == 2020
