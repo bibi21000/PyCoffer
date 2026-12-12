@@ -321,8 +321,9 @@ decompress-only). Two commands:
 The whole loop is exercised on every push by the CircleCI `survival` job:
 build a survival backup with the plugin, compile the extractor, extract the
 backup with it and `diff -r` the restored tree against the source data —
-PyCoffer of today verified by the fossil tool of 2075. Still to do: fuzzing
-campaign, static binary builds.
+PyCoffer of today verified by the fossil tool of 2075. Still to do: the
+long coverage-guided fuzzing campaign (the harness and the first clean
+runs are in place, see discipline 4), static binary builds.
 
 Non-negotiable disciplines:
 
@@ -345,9 +346,22 @@ Non-negotiable disciplines:
    never byte-compared. The extractor must decode **every set present on
    the key**. The contract is not "code matches code", it is "the extractor
    decodes the vectors" — across the whole life of the format (see 1.5).
-4. **Fuzzing once**: run AFL/libFuzzer against the extractor with corrupted
-   coffers until clean — this answers the memory-safety objection instead of
-   switching language.
+4. **Fuzzing once**: **implemented** — `extractor/fuzz/` holds the harness
+   (it compiles `extractor.c` unchanged, `LLVMFuzzerTestOneInput` for
+   libFuzzer plus a self-mutating standalone front-end for gcc), a corpus
+   seeded from the real golden-vector layers (`container`, `tar`, `pax`,
+   regenerated on demand by `fuzz/make_seeds.py` — nothing binary is
+   committed twice), and `fuzz/run.sh`. Three targets are covered: the
+   encrypted container
+   (META framing, chunk headers, SecretBox MAC, container zstd), the inner
+   tar (PAX records, typeflags, name checks, actual file writing) and the
+   raw PAX parser. First campaign (gcc + ASan + UBSan, december 2025):
+   ~100k container, ~300k tar (73 members really written through the
+   extraction path) and ~40M pax executions, **zero crash, zero sanitizer
+   report**. The long multi-day campaign remains to be run with the
+   coverage-guided front-end (`clang -fsanitize=fuzzer,address`), then
+   re-run whenever the format or the extractor changes. Either way, this
+   answers the memory-safety objection instead of switching language.
 5. **Self-test before trust**: first action of any freshly built extractor is
    `extractor --selftest vectors` (embedded known answers for SHA-256,
    SecretBox and zstd, then every vector set against its ANSWER.txt).

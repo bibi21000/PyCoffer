@@ -174,3 +174,5 @@ extractor/extractor
 extractor/extractor.exe
 extractor/extractor_selftest.tmp
 extractor/*.o
+extractor/extractor_fuzz_*
+extractor/fuzz/corpus/
