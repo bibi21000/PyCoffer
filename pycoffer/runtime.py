@@ -170,6 +170,21 @@ def make_pyz(dest=None):
     return target
 
 
+def _github_request(url, timeout):
+    """Open an api.github.com request, authenticated when possible.
+
+    A ``GITHUB_TOKEN``/``GH_TOKEN`` environment (CI) raises the api rate
+    limit from 60/hour (per shared IP) to 1000/hour."""
+    token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
+    if token:
+        request = urllib.request.Request(url,
+            headers={'Authorization': f'Bearer {token}',
+                'X-GitHub-Api-Version': '2022-11-28'})
+    else:
+        request = url
+    return urllib.request.urlopen(request, timeout=timeout)
+
+
 def resolve_asset(platform, release=None, python_version='3.12'):
     """The name of the install_only_stripped asset of a PBS release.
 
@@ -178,7 +193,7 @@ def resolve_asset(platform, release=None, python_version='3.12'):
     spec = RUNTIMES[platform]
     release = release or PBS_RELEASE
     url = f'{PBS_URL}/releases/tags/{release}'
-    with urllib.request.urlopen(url, timeout=60) as f:
+    with _github_request(url, 60) as f:
         assets = json.load(f).get('assets', [])
     stable = re.compile(
         rf'^cpython-{re.escape(python_version)}\.\d+\+'

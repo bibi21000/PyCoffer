@@ -100,9 +100,9 @@ jobs:
         shell: bash
         run: |
           set -e
-          cl /nologo /TC /W4 /WX /O2 /MT /c extractor.c
-          cl /nologo /TC /O2 /MT /c tweetnacl.c zstddeclib.c
-          cl /nologo /Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
+          cl -nologo -TC -W4 -WX -O2 -MT -c extractor.c
+          cl -nologo -TC -O2 -MT -c tweetnacl.c zstddeclib.c
+          cl -nologo -Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
           rm -f *.obj
       - name: Self-test
         working-directory: extractor
