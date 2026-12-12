@@ -236,6 +236,7 @@ def test_drill_layer3_detects_vectors_tampering(env):
     with open(answer, 'a') as f:
         f.write('member extra.bin\n')
     Survival()._write_manifest(env.target)
+    Survival().paper(env.target, conf=env.conf)
     with pytest.raises(SurvivalError, match='layer 3: selftest failed'):
         Survival().drill(env.target, conf=env.conf)
 
@@ -299,3 +300,71 @@ def test_cli_drill_failure(env):
         ['--conf', env.conf, env.target])
     assert result.exit_code != 0
     assert 'checksum mismatch' in result.output
+
+
+def test_build_writes_the_paper_sheet(env):
+    lines = Survival().build(env.target, conf=env.conf, drill=False)
+    assert any('paper: written to' in line for line in lines)
+    paper = env.target + '.paper.txt'
+    assert os.path.isfile(paper)
+    with open(paper) as f:
+        content = f.read()
+    assert 'PAPER SHEET (key C)' in content
+    assert 'coffers/surv.coffer' in content
+    assert 'KDF profile pinned : 3' in content
+    assert '## Checksums (sha256)' in content
+    assert '  MANIFEST.sha256' in content
+    assert '  pycoffer.pyz' in content
+    assert '  extractor/extractor.c' in content
+    assert 'cc extractor/*.c -o extractor' in content
+    assert not os.path.exists(os.path.join(env.target, 'surv.paper.txt'))
+    with open(os.path.join(env.target, 'NOTICE.md')) as f:
+        assert '.paper.txt' in f.read()
+
+
+def test_build_paper_sheet_pins_the_runtime_provenance(env, random_path):
+    runtimes = os.path.join(random_path, 'runtimes')
+    os.makedirs(os.path.join(runtimes, 'runtime-linux'))
+    with open(os.path.join(runtimes, 'runtime-linux', 'RUNTIME.txt'), 'wt') as f:
+        f.write('fake runtime\n')
+    Survival().build(env.target, conf=env.conf, drill=False, runtimes=runtimes)
+    with open(env.target + '.paper.txt') as f:
+        assert '  runtime-linux/RUNTIME.txt' in f.read()
+
+
+def test_drill_verifies_the_paper_sheet(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    lines = Survival().drill(env.target, conf=env.conf, layer3=False)
+    assert any('paper: ' in line and 'verified' in line for line in lines)
+
+
+def test_drill_without_paper_sheet(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    os.remove(env.target + '.paper.txt')
+    lines = Survival().drill(env.target, conf=env.conf, layer3=False)
+    assert any('paper: not found' in line for line in lines)
+
+
+def test_drill_detects_a_diverging_paper_sheet(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    paper = env.target + '.paper.txt'
+    with open(paper) as f:
+        content = f.read()
+    line = next(l for l in content.splitlines() if l.endswith('  pycoffer.pyz'))
+    with open(paper, 'wt') as f:
+        f.write(content.replace(line, line[:2] + ('0' if line[1] != '0' else '1') + line[2:]))
+    with pytest.raises(SurvivalError, match='diverged'):
+        Survival().drill(env.target, conf=env.conf, layer3=False)
+
+
+def test_paper_command(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    out = os.path.join(env.path, 'sheets', 'key-c.txt')
+    result = CliRunner().invoke(pycoffer.plugins.survival_cli.paper,
+        ['--conf', env.conf, '--out', out, env.target])
+    assert result.exit_code == 0, result.output
+    assert os.path.isfile(out)
+    result = CliRunner().invoke(pycoffer.plugins.survival_cli.paper,
+        [os.path.join(env.path, 'nokey')])
+    assert result.exit_code != 0
+    assert 'build the key first' in result.output

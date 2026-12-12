@@ -140,9 +140,9 @@ planned in Part 3).
 | L5 | **Format longevity**: a coffer written in 2025 must be readable in 2075 | Silent data loss | Version contract coffer-version ⇔ reader-version, pinned on the key (D4); golden vectors are the machine-checkable form of the contract (D6) |
 | L6 | **Media bit rot**: an unused USB stick corrupts in 5–10 years | Silent loss | 2–3 copies on different media, annual refresh |
 | L7 | **Filesystem**: FAT32 caps files at 4 GiB; NTFS is read-only on macOS | Truncated/unreadable coffer | **exFAT** mandatory for the data volume |
-| L8 | **Physical tampering of key A**: carried readers can be replaced | Hostile code execution | Read-only media / write-protect switch; paper checksums of every artifact (D7); layer 3 is small enough to audit by eye |
+| L8 | **Physical tampering of key A**: carried readers can be replaced | Hostile code execution | Read-only media / write-protect switch; **implemented**: the paper sheet checksums every artifact a reader must verify before being trusted (D7) and the drill detects a diverging sheet; layer 3 is small enough to audit by eye |
 | L9 | **Exfiltration at restore time**: decrypting on the compromised machine leaks everything | Total loss | Procedure: restore on an **offline / live-USB machine only** |
-| L10 | **Master key loss**: a coffer without its key is encrypted noise | Definitive | Paper copy of the key (or 2-of-3 Shamir split, D9) |
+| L10 | **Master key loss**: a coffer without its key is encrypted noise | Definitive | Paper copy of the key, or **implemented**: 2-of-3 Shamir split with `pycoffer survival split` (D9) |
 | L11 | **Hostile profiles file**: `~/.pycoffer-profiles.yml` runs plugin steps on load — a tampered profile on the restore machine can trigger hostile imports | Code execution at the worst moment | **Implemented**: `pycoffer profile run --read-only` refuses any step whose plugin may change the coffer (plugins declare `profile_mode`); the coffer is opened read only. The profile that built the key is checksummed on key C |
 | L12 | **Unpinned KDF profile**: the KDF profile is not stored in the encrypted files (`bank.py`, `derive()`); a passphrase-derived key can silently change with a library update — the coffer becomes unreadable with the correct passphrase | Silent, total loss | **Implemented**: the `survival` coffer type pins the KDF profile at creation and refuses to derive without it; the pin travels in the configuration and on the paper sheet (key C) |
 
@@ -416,11 +416,26 @@ Non-negotiable disciplines:
    are convenience; `FORMAT.md` in plain text plus printable source is the
    guarantee (optionally archived on paper).
 
-#### D7 — Offline notice + paper checksums (P1)
+#### D7 — Offline notice + paper checksums (P1) — **implemented (v1)**
 
-Auto-generate `NOTICE.pdf` (content: Part 4) and a paper sheet with the
-sha256 of `pycoffer.pyz`, the runtimes and the extractor binaries. Printed,
-stored with key C.
+Implemented: `pycoffer survival paper` (and the build of the survival
+plugin) writes the **paper sheet** next to the key (`<key>.paper.txt`,
+never on the key): plain text, printable, no PDF (plain text survives
+format rot and prints everywhere). Content:
+
+- the coffer names with their sizes and their **pinned KDF profiles**
+  (a decryption datum, like the passphrase — L12);
+- the sha256 of every artifact a reader must verify **before being
+  trusted**: `MANIFEST.sha256` itself (the root of trust for everything
+  else on the key), `pycoffer.pyz`, the extractor sources and their
+  golden vectors, the runtimes provenance (`runtime-*/RUNTIME.txt`);
+- the restore steps without a trusted machine.
+
+Printed and stored with key C, the sheet detects a diverging key (bit
+rot, replaced file) and a replaced reader. The **drill verifies the
+sheet** at every run (`paper: N checksum(s) verified`) and fails when
+the sheet and the key diverge — a rebuilt manifest no longer matches a
+stale sheet. Every drill writes its date on the printed sheet.
 
 #### D8 — Reproducible CI (P2)
 
@@ -430,10 +445,27 @@ the binary matches the source. The multi-compiler part (D6, discipline 2) is
 already wired as `.github/workflows/extractor.yml`; this phase adds the
 release artifacts.
 
-#### D9 — Shamir 2-of-3 (P2)
+#### D9 — Shamir 2-of-3 (P2) — **implemented (v1)**
 
-Split the master key into 3 paper shares kept in separate places; any 2
-restore it. Protects against both loss and corruption of one share.
+Implemented: `pycoffer/shamir.py` (pure python, standard library only —
+the rebuild must run on any machine decades from now) with two commands:
+
+- **`survival split KEY -n 3 -t 2 -d DIR`**: splits a decryption key
+  (64 hex chars or `@keyfile`) into N printable shares, any T rebuilding
+  it. Each share is one byte of index plus an evaluation of a random
+  polynomial of degree T-1 over GF(2^8) (primitive polynomial 0x11d, the
+  QR-code field), one coefficient per byte of the payload. Default:
+  2-of-3 — one share lost or one corrupted is survivable, one place
+  stolen reveals nothing.
+- **`survival join <shares...> -o key.hex`**: Lagrange interpolation at
+  x=0, verified: the payload carries `sha256(key)[:8]`, so a rebuild
+  from too few shares or with one corrupted share **fails closed**
+  instead of silently yielding plausible garbage. The rebuilt key file
+  is written mode 600 and must be wiped after use.
+
+The shares are plain hex with a paper-friendly header: print each one,
+keep them in separate places (they are as sensitive as the key), and
+never store them on the key or on a connected machine.
 
 The paper sheet (key C) also records the **pinned KDF profile** of the
 survival coffers — it is a decryption datum, like the passphrase (L12).
@@ -442,20 +474,29 @@ survival coffers — it is a decryption datum, like the passphrase (L12).
 
 Implemented: the `survival` plugin (`pycoffer/plugins/survival.py`, entry
 point `cofferfile.plugin` → `survival`, CLI `pycoffer.plugins.survival_cli`)
-with two commands —
+with six commands —
 
 - **`survival build`**: copies the `survival` coffers of a configuration,
   writes `NOTICE.md` (build date, coffers, pinned KDF profile, restore
-  procedure), copies the profiles file (`survival-profile.yml`) and generates
-  `MANIFEST.sha256`, then drills the key (`--no-drill` to skip);
-- **`survival drill`**: verifies every checksum of the manifest, detects
-  extra/missing files, does a round trip in a temporary `survival` coffer and
-  opens every coffer known from the configuration read-only (integrity).
+  procedure), copies the profiles file (`survival-profile.yml`), the
+  extractor recipe with its vectors (D2, `-E`), the layer-2 pyz and
+  runtimes (D1, `-R`), generates `MANIFEST.sha256`, writes the paper
+  sheet (D7), then drills the key (`--no-drill` to skip);
+- **`survival drill`**: verifies every checksum of the manifest and of
+  the paper sheet, detects extra/missing files, does a round trip in a
+  temporary `survival` coffer, opens every coffer known from the
+  configuration read-only (integrity), runs the pyz of the key and —
+  unless `--no-layer3` — compiles the extractor of the key, selftests it
+  on its own vectors and extracts a temporary coffer through it;
+- **`survival paper`**: (re)writes the paper sheet of a built key (D7);
+- **`survival pyz` / `survival runtime`**: build the layer-2 artifacts
+  on their own (D1);
+- **`survival split` / `survival join`**: Shamir shares of a decryption
+  key (D9).
 
 Usable as a profile step (declared `profile_mode = 'r'`, so it is allowed in
 the read-only mode, L11) — the one-command build works today with what the
-repo already has. Still to wire when their phases land: the layer-2 runtimes
-copy (D1) and the extractor + vectors copy (D6).
+repo already has.
 
 The design (unchanged): the existing profiles system
 (`pycoffer/profile.py`, `~/.pycoffer-profiles.yml`) already chains plugin

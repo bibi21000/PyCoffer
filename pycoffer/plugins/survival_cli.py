@@ -5,10 +5,15 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 
+import os
+
 import click
 
 from pycoffer import main_lib
 from pycoffer.runtime import RUNTIMES, RuntimeError_, make_pyz, make_runtime
+from pycoffer.shamir import ShamirError, decode_share, encode_share
+from pycoffer.shamir import join as shamir_join
+from pycoffer.shamir import split as shamir_split
 
 from .survival import Survival, SurvivalError
 
@@ -70,6 +75,86 @@ def runtime(platform_, dest, release, python_version):
     except RuntimeError_ as exc:
         raise click.ClickException(str(exc)) from None
     click.echo(f'runtime {platform_} prepared in {path}')
+
+@cli.command(help='Write the paper sheet (key C) of a built key, see SURVIVAL_KEY.md D7.')
+@click.argument('target')
+@main_lib.opt_configuration
+@click.option('--out', default=None,
+    help='Where to write the sheet (default : a sibling of the key, '
+         '<target>.paper.txt).')
+def paper(conf, target, out):
+    plg = Survival()
+    try:
+        path = plg.paper(target, conf=conf, out=out)
+    except SurvivalError as exc:
+        raise click.ClickException(str(exc)) from None
+    click.echo(f'paper sheet written to {path}')
+
+@cli.command(help='Split a decryption key into Shamir shares (key B, see SURVIVAL_KEY.md D9).')
+@click.argument('key')
+@click.option('-n', '--shares', default=3, show_default=True, type=click.IntRange(2, 255),
+    help='The number of shares (each kept in a separate place).')
+@click.option('-t', '--threshold', default=2, show_default=True, type=click.IntRange(2, 255),
+    help='The shares needed to rebuild the key.')
+@click.option('-d', '--dest', required=True,
+    type=click.Path(file_okay=False, dir_okay=True),
+    help='The directory which receives the share-<i>-of-<n>.txt files '
+         '(print them, never store them on the key).')
+def split(key, shares, threshold, dest):
+    try:
+        if threshold > shares:
+            raise ShamirError(
+                f'invalid split : need 2 <= threshold ({threshold}) <= shares ({shares})')
+        secret = _load_key(key)
+        parts = shamir_split(secret, shares, threshold)
+    except (ShamirError, SurvivalError) as exc:
+        raise click.ClickException(str(exc)) from None
+    os.makedirs(dest, exist_ok=True)
+    paths = []
+    for part in parts:
+        path = os.path.join(dest, f'share-{part[0]}-of-{shares}.txt')
+        with open(path, 'wt', encoding='utf-8') as f:
+            f.write(encode_share(part, shares, threshold))
+        paths.append(path)
+    click.echo(f'{shares} shares ({threshold} needed to rebuild) written to {dest}')
+    click.echo('print each share on paper and keep them in separate places')
+
+@cli.command(help='Rebuild a decryption key from its Shamir shares.')
+@click.argument('share_files', nargs=-1, required=True,
+    type=click.Path(exists=True, dir_okay=False))
+@click.option('-o', '--out', required=True,
+    type=click.Path(file_okay=True, dir_okay=False),
+    help='Where to write the rebuilt key (64 hex chars, mode 600).')
+def join(share_files, out):
+    try:
+        parts = []
+        for path in share_files:
+            with open(path, 'rt', encoding='utf-8') as f:
+                parts.append(decode_share(f.read()))
+        secret = shamir_join(parts)
+    except (OSError, ShamirError) as exc:
+        raise click.ClickException(str(exc)) from None
+    fd = os.open(out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, 'wt', encoding='utf-8') as f:
+        f.write(secret.hex() + '\n')
+    click.echo(f'key rebuilt from {len(parts)} shares, written to {out}')
+    click.echo('wipe it as soon as it has been used (it is the key)')
+
+def _load_key(key):
+    """A key from the command line : 64 hex chars or @keyfile"""
+    if key.startswith('@'):
+        try:
+            with open(key[1:], 'rt', encoding='utf-8') as f:
+                key = f.read().strip()
+        except OSError as exc:
+            raise SurvivalError(f'key file not found : {exc}') from None
+    try:
+        secret = bytes.fromhex(key)
+    except ValueError:
+        raise ShamirError('not a hex key : pass 64 hex chars or @keyfile') from None
+    if not secret:
+        raise ShamirError('empty key : pass 64 hex chars or @keyfile')
+    return secret
 
 @cli.command(help='Drill the survival USB key.')
 @click.argument('target')

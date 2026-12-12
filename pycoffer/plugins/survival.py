@@ -54,6 +54,27 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
 
     MANIFEST = 'MANIFEST.sha256'
     NOTICE = 'NOTICE.md'
+    PAPER_SUFFIX = '.paper.txt'
+    CHECKSUMS_HEADING = '## Checksums (sha256)'
+    RESTORE_STEPS = (
+        '1. Unplug the network. Boot a healthy offline machine (live-USB).',
+        '2. Verify the checksums of the section above (sha256sum -c),',
+        '   then MANIFEST.sha256 (sha256sum -c MANIFEST.sha256).',
+        '3. Compile the extractor from the sources on the key :',
+        '',
+        '      cc extractor/*.c -o extractor',
+        '',
+        '4. Trust no reader before its self-test :',
+        '',
+        '      ./extractor --selftest extractor/vectors',
+        '',
+        '5. Extract (KEY : on this sheet\'s medium, 64 hex chars or @keyfile) :',
+        '',
+        '      ./extractor extract coffers/<name>.coffer DEST KEY',
+        '',
+        '6. A checksum failure : do not run the artifact (SURVIVAL_KEY.md',
+        '   part 4).',
+    )
     PROFILE_COPY = 'survival-profile.yml'
     COFFERS_DIR = 'coffers'
     EXTRACTOR_DIR = 'extractor'
@@ -219,6 +240,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         lines.append(f'{self.NOTICE}: written')
         count = self._write_manifest(target)
         lines.append(f'{self.MANIFEST}: {count} file(s)')
+        paper = self.paper(target, conf=conf)
+        lines.append(f'paper: written to {paper}')
         if drill is True:
             lines.extend(self.drill(target, conf=conf, layer3=layer3,
                 report=report))
@@ -228,10 +251,11 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         """Drill the survival key in ``target`` (see SURVIVAL_KEY.md D3).
 
         Proves restorability without touching real data : verifies the
-        checksums of the manifest, does a round trip in a temporary coffer,
-        opens every known coffer of the key read-only, then compiles the
-        layer 3 extractor from the sources of the key, runs its self-test
-        on its own vectors and extracts a temporary coffer through it.
+        checksums of the manifest and of the paper sheet (key C), does a
+        round trip in a temporary coffer, opens every known coffer of the
+        key read-only, then compiles the layer 3 extractor from the
+        sources of the key, runs its self-test on its own vectors and
+        extracts a temporary coffer through it.
 
         Nothing on the key is ever modified : the compilation and the
         extractions happen in a temporary directory.
@@ -242,8 +266,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             print only). The report is written even when the drill fails,
             to be kept with the keys (key C of the rule of three supports).
         :returns: the list of the report lines.
-        :raises SurvivalError: on any failure (checksum, round trip,
-            integrity, layer 3)."""
+        :raises SurvivalError: on any failure (checksum, paper, round
+            trip, integrity, layer 3)."""
         target = os.path.abspath(target)
         manifest = os.path.join(target, self.MANIFEST)
         if not os.path.isfile(manifest):
@@ -274,6 +298,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                     # pythons). Everything else unlisted is an error.
                     continue
                 errors.append(f'{rel}: not listed in the manifest')
+        self._drill_paper(target, listed, errors, lines)
         self._drill_round_trip(errors, lines)
         self._drill_coffers(target, conf, errors, lines)
         if not errors:
@@ -286,6 +311,126 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         if errors:
             raise SurvivalError('drill failed :\n' + '\n'.join(errors))
         return lines
+
+    def _drill_paper(self, target, listed, errors, lines):
+        """The paper sheet (key C) must not diverge from the key"""
+        paper = target + self.PAPER_SUFFIX
+        if not os.path.isfile(paper):
+            lines.append('paper: not found '
+                '(generate it with pycoffer survival paper)')
+            return
+        try:
+            wanted = self._read_paper_checksums(paper)
+        except SurvivalError as exc:
+            errors.append(f'paper: {exc}')
+            return
+        checked = 0
+        for rel, digest in sorted(wanted.items()):
+            if rel != self.MANIFEST and rel not in listed:
+                errors.append(f'paper: {rel} is not in the manifest')
+                continue
+            path = os.path.join(target, rel)
+            if not os.path.isfile(path):
+                errors.append(f'paper: {rel} missing on the key')
+                continue
+            if self._hash(path) != digest:
+                errors.append(f'paper: {rel} checksum mismatch '
+                    '(the paper sheet and the key diverged)')
+            else:
+                checked += 1
+        lines.append(f'paper: {checked} checksum(s) verified')
+
+    @classmethod
+    def _read_paper_checksums(cls, path):
+        """The checksum section of a paper sheet, as ``rel -> digest``"""
+        ret = {}
+        inchk = False
+        with open(path, 'r', encoding='utf-8') as f:
+            for num, line in enumerate(f, start=1):
+                line = line.rstrip('\n')
+                if line.startswith('## '):
+                    inchk = line == cls.CHECKSUMS_HEADING
+                    continue
+                if not inchk or not line.strip() or line.startswith('#'):
+                    continue
+                parts = line.split('  ', 1)
+                if len(parts) != 2 or not parts[0].strip():
+                    raise SurvivalError(f'paper line {num} : not a checksum line')
+                ret[parts[1].strip()] = parts[0].strip()
+        if not ret:
+            raise SurvivalError(f'no {cls.CHECKSUMS_HEADING} section')
+        return ret
+
+    def paper(self, target, conf=None, out=None):
+        """Write the paper sheet of a built key (key C, SURVIVAL_KEY.md D7).
+
+        The sheet is plain text, printable, and never stored on the key :
+        it holds the coffer names with their pinned KDF profiles, the
+        checksums of the artifacts a reader must verify before being
+        trusted, and the restore steps. Printed and kept with the
+        decryption keys, it detects a diverging key or a replaced reader.
+
+        :param conf: the configuration (optional : used to pin the KDF
+            profiles of the coffers on the sheet).
+        :param out: where to write the sheet (default : a sibling of the
+            key, ``<target>.paper.txt``).
+        :returns: the path of the paper sheet.
+        :raises SurvivalError: when the key is not built."""
+        target = os.path.abspath(target)
+        manifest = os.path.join(target, self.MANIFEST)
+        if not os.path.isfile(manifest):
+            raise SurvivalError(f'no {self.MANIFEST} in {target} : build the key first')
+        listed = self._read_manifest(target)
+        if out is None:
+            out = target + self.PAPER_SUFFIX
+        kdfs = {}
+        if conf is not None:
+            try:
+                kdfs = {name: coff.get('coffer_kdf_profile')
+                    for name, coff in self.survival_coffers(conf)}
+            except SurvivalError:
+                kdfs = {}
+        out = os.path.abspath(out)
+        os.makedirs(os.path.dirname(out), exist_ok=True)
+        now = datetime.datetime.now(datetime.timezone.utc)
+        lines = ['# SURVIVAL KEY PAPER SHEET (key C)', '',
+            (f'Date : {now.strftime("%Y-%m-%d %H:%M UTC")}  '
+             f'(drill date : {now.strftime("%Y-%m-%d")})'), '',
+            f'Key : {target}', '',
+            'Print this sheet and keep it with the decryption keys (key B,',
+            'another medium) : it is the last resort when no machine can',
+            'be trusted. Every drill writes its date on this sheet.', '',
+            '## Coffers', '']
+        for rel in sorted(l for l in listed if l.startswith(self.COFFERS_DIR + '/')):
+            name = os.path.basename(rel)
+            size = os.path.getsize(os.path.join(target, rel))
+            kdf = kdfs.get(name[:-len('.coffer')])
+            lines.append(f'- {rel} : {size} bytes'
+                + (f' (KDF profile pinned : {kdf})' if kdf is not None else ''))
+        lines.extend(['',
+            'Verify BEFORE running anything (sha256sum -c on the section',
+            'below, from the key directory) :', '',
+            self.CHECKSUMS_HEADING, ''])
+        for rel in self._paper_checksums(listed):
+            digest = self._hash(manifest) if rel == self.MANIFEST else listed[rel]
+            lines.append(f'{digest}  {rel}')
+        lines.extend(['',
+            '## Restore without a trusted machine', ''])
+        lines.extend(self.RESTORE_STEPS)
+        lines.append('')
+        with open(out, 'wt', encoding='utf-8') as f:
+            f.write('\n'.join(lines))
+        return out
+
+    @classmethod
+    def _paper_checksums(cls, listed):
+        """The manifest entries the paper sheet pins (small and critical)"""
+        ret = [cls.MANIFEST]
+        for rel in sorted(listed):
+            if rel == PYZ_NAME or rel.startswith(cls.EXTRACTOR_DIR + '/') or (
+                    rel.startswith('runtime-') and rel.endswith('/RUNTIME.txt')):
+                ret.append(rel)
+        return ret
 
     def _drill_pyz(self, target, errors, lines):
         """The layer 2 smoke test : the pyz of the key must run"""
@@ -399,6 +544,9 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                 + (f' (KDF profile pinned : {kdf})' if kdf is not None else ''))
         out.extend(['',
             'The decryption keys are NOT on this key : they live on another medium.',
+            'Print the paper sheet generated next to this key',
+            f'(<key>{self.PAPER_SUFFIX}) and keep it with the keys (key C) :',
+            'it holds the checksums and the pinned KDF profiles.',
             '',
             '## Restore',
             '',
