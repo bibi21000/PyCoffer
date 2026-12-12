@@ -370,18 +370,19 @@ workflows:
           filters:
             tags:
               ignore: /.*/
-      - hold_release:
-          type: approval
-          requires: [build, audit]
-          filters:
-            branches:
-              only: main
-      - tag_release:
-          context: github-release
-          requires: [hold_release]
-          filters:
-            branches:
-              only: main
+      # Temporarily disabled : re-enable to release from main.
+#      - hold_release:
+#          type: approval
+#          requires: [build, audit]
+#          filters:
+#            branches:
+#              only: main
+#      - tag_release:
+#          context: github-release
+#          requires: [hold_release]
+#          filters:
+#            branches:
+#              only: main
 
   release:
     jobs:
