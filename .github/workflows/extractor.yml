@@ -1,0 +1,59 @@
+# Multi-compiler build of the survival extractor (layer 3, SURVIVAL_KEY.md).
+#
+# The fossil layer must be accepted by any C compiler, forever: this workflow
+# compiles extractor/extractor.c with warnings-as-errors on gcc, clang, tcc,
+# Apple clang and msvc (Windows runner), then runs its self-test.
+# See extractor/BUILD.txt and SURVIVAL_KEY.md (D6, discipline 2).
+
+name: extractor
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-gcc
+            os: ubuntu-latest
+            build: gcc -std=c99 -pedantic -Wall -Wextra -Werror -o extractor extractor.c
+            run: ./extractor --selftest
+          - name: linux-clang
+            os: ubuntu-latest
+            build: clang -std=c99 -pedantic -Wall -Wextra -Werror -o extractor extractor.c
+            run: ./extractor --selftest
+          - name: linux-tcc
+            os: ubuntu-latest
+            setup: sudo apt-get update && sudo apt-get install -y tcc
+            build: tcc -o extractor extractor.c
+            run: ./extractor --selftest
+          - name: macos-clang
+            os: macos-latest
+            build: clang -std=c99 -pedantic -Wall -Wextra -Werror -o extractor extractor.c
+            run: ./extractor --selftest
+          - name: windows-msvc
+            os: windows-latest
+            msvc: true
+            build: cl /nologo /TC /W4 /WX /Fe:extractor.exe extractor.c
+            run: ./extractor.exe --selftest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tcc
+        if: matrix.setup
+        run: ${{ matrix.setup }}
+      - name: Set up MSVC
+        if: matrix.msvc
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Build (${{ matrix.name }})
+        working-directory: extractor
+        run: ${{ matrix.build }}
+      - name: Self-test
+        working-directory: extractor
+        run: ${{ matrix.run }}

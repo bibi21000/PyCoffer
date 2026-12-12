@@ -288,6 +288,10 @@ Non-negotiable disciplines:
 2. **Conservative C**: C99, standard libc only, no inline asm, no build system
    — `cc *.c -o extractor` (also verified with clang, tcc and msvc **today**;
    that multi-compiler pass is what proves a 2075 compiler will accept it).
+   **Enforced by CI since day one** (`.github/workflows/extractor.yml`):
+   gcc, clang, tcc, Apple clang and msvc (Windows runner) build the extractor
+   with warnings-as-errors and run its self-test on every push — the skeleton
+   is already covered, so the discipline can never become theoretical.
 3. **Golden vectors, versioned**: pycoffer generates one reference vector set
    per format version (`vectors-v1.bin`, `vectors-v2.bin`, ...) in CI; the
    extractor must decode **every set present on the key**. The contract is
@@ -312,7 +316,9 @@ stored with key C.
 
 Workflow building the `.pyz`, the extractor and the vectors at each release,
 publishing artifacts + sha256. A reproducible build lets a 2075 auditor verify
-the binary matches the source.
+the binary matches the source. The multi-compiler part (D6, discipline 2) is
+already wired as `.github/workflows/extractor.yml`; this phase adds the
+release artifacts.
 
 #### D9 — Shamir 2-of-3 (P2)
 

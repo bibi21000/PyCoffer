@@ -1,0 +1,14 @@
+Build the survival extractor (layer 3, see SURVIVAL_KEY.md).
+
+Any C compiler must accept this file. Verified today by CI
+(.github/workflows/extractor.yml) with gcc, clang, tcc, Apple clang and msvc.
+
+  gcc   : gcc -std=c99 -pedantic -Wall -Wextra -Werror -o extractor extractor.c
+  clang : clang -std=c99 -pedantic -Wall -Wextra -Werror -o extractor extractor.c
+  tcc   : tcc -o extractor extractor.c
+  msvc  : cl /nologo /TC /W4 /WX /Fe:extractor.exe extractor.c
+  cc    : cc -o extractor extractor.c
+
+Trust nothing until the self-test passes:
+
+  ./extractor --selftest

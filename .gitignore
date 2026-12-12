@@ -170,3 +170,6 @@ cython_debug/
 # PyPI configuration file
 .pypirc
 junit.xml
+extractor/extractor
+extractor/extractor.exe
+extractor/extractor_selftest.tmp
