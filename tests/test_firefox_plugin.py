@@ -51,6 +51,17 @@ def firefox_profile(random_path):
         'value VARCHAR, timesUsed INTEGER, firstUsed INTEGER, lastUsed INTEGER)')
     conn.execute("INSERT INTO moz_formhistory (fieldname, value, timesUsed, firstUsed, lastUsed) "
         "VALUES ('email', 'user1@example.com', 3, 1500000000000000, 1500000000000001)")
+    conn.execute('CREATE TABLE moz_addresses (guid VARCHAR PRIMARY KEY, "given-name" VARCHAR, '
+        '"additional-name" VARCHAR, "family-name" VARCHAR, name VARCHAR, organization VARCHAR, '
+        '"street-address" VARCHAR, "address-level1" VARCHAR, "address-level2" VARCHAR, '
+        '"address-level3" VARCHAR, "postal-code" VARCHAR, country VARCHAR, tel VARCHAR, '
+        'email VARCHAR, timeCreated INTEGER, timeLastUsed INTEGER, timesUsed INTEGER)')
+    conn.execute('INSERT INTO moz_addresses (guid, "given-name", "family-name", name, '
+        'organization, "street-address", "address-level2", "postal-code", country, tel, '
+        'email, timeCreated, timeLastUsed, timesUsed) VALUES '
+        "('guid1', 'Jean', 'Dupont', 'Jean Dupont', 'Example SARL', '1 rue du Code', "
+        "'Paris', '75001', 'FR', '+33123456789', 'jean.dupont@example.com', "
+        "1500000000000, 1500000000001, 2)")
     conn.commit()
     conn.close()
 
@@ -83,6 +94,30 @@ def firefox_profile(random_path):
     return profile
 
 
+def test_plugin_firefox_addresses_json(firefox_profile, random_path):
+    """The saved addresses of the recent Firefox versions (autofill-profiles.json)"""
+    key = utils.random(SecretBox.KEY_SIZE)
+    dataf = os.path.join(random_path, 'test_firefox_addresses.stzf')
+    profiles_json = os.path.join(firefox_profile, 'autofill-profiles.json')
+    with open(profiles_json, 'wt', encoding='utf-8') as f:
+        json.dump({'version': 1, 'addresses': [
+            {'guid': 'guid2', 'name': 'Jeanne Dame', 'street-address': '2 avenue du Test',
+             'address-level2': 'Lyon', 'postal-code': '69001', 'country': 'FR',
+             'email': 'jeanne.dame@example.com', 'timeCreated': 1500000000000,
+             'timeLastUsed': 1500000000001, 'timesUsed': 1},
+        ], 'creditCards': []}, f)
+
+    with Coffer(dataf, mode='wb', container_class=TarZstdNaclFile, container_params={'secret_key': key}) as ff:
+        with ff.plugin('firefox') as plg:
+            assert plg.import_file('addresses', profiles_json) == 1
+            addr = plg.get(('addresses', 'Jeanne Dame'))
+            assert addr.data['email'] == 'jeanne.dame@example.com'
+            assert addr.data['street_address'] == '2 avenue du Test'
+            assert addr.data['address_level2'] == 'Lyon'
+            assert addr.data['use_count'] == 1
+            assert addr.data['date_created'].year == 2017
+
+
 def test_firefox_lib(firefox_profile, random_path):
     key = utils.random(SecretBox.KEY_SIZE)
     dataf = os.path.join(random_path, 'test_firefox.stzf')
@@ -92,6 +127,7 @@ def test_firefox_lib(firefox_profile, random_path):
         with ff.plugin('firefox') as plg:
             assert plg.import_file('bookmarks', places) == 2
             assert plg.import_file('history', places) == 2
+            assert plg.import_file('addresses', os.path.join(firefox_profile, 'formhistory.sqlite')) == 1
             assert plg.import_file('autofill', os.path.join(firefox_profile, 'formhistory.sqlite')) == 1
             assert plg.import_file('preferences', os.path.join(firefox_profile, 'prefs.js')) == 1
             assert plg.import_file('extensions', os.path.join(firefox_profile, 'extensions.json')) == 2
@@ -105,6 +141,19 @@ def test_firefox_lib(firefox_profile, random_path):
             assert hist.data['visit_count'] == 4
             assert hist.data['last_visit'].year == 2017
             assert plg.get(('autofill', 'email')).data['value'] == 'user1@example.com'
+            addr = plg.get(('addresses', 'Jean Dupont'))
+            assert addr.data['email'] == 'jean.dupont@example.com'
+            assert addr.data['tel'] == '+33123456789'
+            assert addr.data['street_address'] == '1 rue du Code'
+            assert addr.data['address_level2'] == 'Paris'
+            assert addr.data['postal_code'] == '75001'
+            assert addr.data['country'] == 'FR'
+            assert addr.data['organization'] == 'Example SARL'
+            assert addr.data['given_name'] == 'Jean'
+            assert addr.data['family_name'] == 'Dupont'
+            assert addr.data['use_count'] == 2
+            assert addr.data['date_created'].year == 2017
+            assert addr.data['date_last_used'].year == 2017
             prefs = plg.get(('preferences', 'preferences')).data
             assert prefs['browser.startup.homepage'] == 'https://www.example.com/'
             assert prefs['browser.session.restore'] is True
@@ -117,7 +166,7 @@ def test_firefox_lib(firefox_profile, random_path):
 
     with Coffer(dataf, mode='rb', container_class=TarZstdNaclFile, container_params={'secret_key': key}) as ff:
         with ff.plugin('firefox') as plg:
-            assert len(plg.getmembers()) == 10
+            assert len(plg.getmembers()) == 11
             assert plg.get(('passwords', 'www.example.com')).data['password'] == 'azerty'
             assert 'password' not in plg.get(('passwords', 'www.example.com')).to_public().data
 

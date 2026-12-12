@@ -22,7 +22,7 @@ from typing import ClassVar
 import click
 from cofferfile.decorator import reify
 
-from pycoffer import main_lib
+from pycoffer import main_lib, mask_name
 
 from . import CliInterface, FilePlugin, PluginInfo, ProfileInterface, classproperty
 
@@ -59,6 +59,109 @@ def unix_micro_time(microseconds):
     except OverflowError:
         log.warning("Invalid unix timestamp %r", microseconds)
         return None
+
+
+def unix_milli_time(milliseconds):
+    """Convert milliseconds since the Unix epoch (Firefox autofill) to a
+    :class:`datetime.datetime`. Returns None for a missing (0) timestamp."""
+    if not milliseconds:
+        return None
+    milliseconds = int(milliseconds)
+    try:
+        return UNIX_EPOCH + datetime.timedelta(milliseconds=milliseconds)
+    except OverflowError:
+        log.warning("Invalid unix timestamp %r", milliseconds)
+        return None
+
+
+def unix_second_time(seconds):
+    """Convert seconds since the Unix epoch (Chromium addresses) to a
+    :class:`datetime.datetime`. Returns None for a missing (0) timestamp."""
+    if not seconds:
+        return None
+    seconds = int(seconds)
+    try:
+        return UNIX_EPOCH + datetime.timedelta(seconds=seconds)
+    except OverflowError:
+        log.warning("Invalid unix timestamp %r", seconds)
+        return None
+
+
+CHROMIUM_ADDRESS_TYPES = {
+    3: 'first_name',
+    4: 'middle_name',
+    5: 'last_name',
+    7: 'full_name',
+    9: 'email',
+    14: 'phone',
+    33: 'city',
+    34: 'state',
+    35: 'zipcode',
+    36: 'country',
+    60: 'organization',
+    77: 'street_address',
+    79: 'sorting_code',
+    81: 'dependent_locality',
+}
+"""The Chromium address field types (field_types.h of Chromium).
+
+The values of the saved addresses are stored as tokens typed with these
+numbers in the type token tables of the 'Web Data' database."""
+
+CHROMIUM_ADDRESS_LAYOUTS = (
+    ('addresses', 'address_type_tokens', True),
+    ('local_addresses', 'local_addresses_type_tokens', False),
+    ('contact_info', 'contact_info_type_tokens', False),
+)
+"""The (metadata, type tokens) tables of the Chromium address layouts.
+
+The boolean tells if the metadata table holds a record_type column
+(only the newest 'addresses' layout, schema >= 134)."""
+
+CHROMIUM_ADDRESS_LEGACY_COLUMNS = (
+    ('company_name', 'organization'),
+    ('street_address', 'street_address'),
+    ('dependent_locality', 'dependent_locality'),
+    ('city', 'city'),
+    ('state', 'state'),
+    ('zipcode', 'zipcode'),
+    ('sorting_code', 'sorting_code'),
+    ('country_code', 'country'),
+)
+"""The address columns of the legacy autofill_profiles table and the
+name of the data key holding their value."""
+
+CHROMIUM_ADDRESS_LEGACY_SIDE_TABLES = (
+    ('autofill_profile_names', (
+        ('first_name', 'first_name'),
+        ('middle_name', 'middle_name'),
+        ('last_name', 'last_name'),
+        ('full_name', 'full_name'),
+    )),
+    ('autofill_profile_emails', (
+        ('email', 'email'),
+    )),
+    ('autofill_profile_phones', (
+        ('number', 'phone'),
+    )),
+)
+"""The legacy side tables of autofill_profiles and their columns."""
+
+
+def _address_name(data):
+    """A display name for an address entry"""
+    name = data.get('full_name') or ' '.join(
+        part for part in (data.get('first_name'), data.get('last_name')) if part)
+    return name or data.get('email') or data.get('street_address') \
+        or data.get('guid') or 'address'
+
+
+def _token_data(tokens, guid):
+    """The data of an address from its type tokens"""
+    data = {}
+    for field_type, value in sorted(tokens.get(guid, {}).items()):
+        data[CHROMIUM_ADDRESS_TYPES.get(field_type, f'type_{field_type}')] = value
+    return data
 
 
 class BrowserInfoPublic(PluginInfo):
@@ -335,6 +438,7 @@ class ChromiumBrowser(Browser):
         """The data files of a Chromium profile directory"""
         return {
             'bookmarks': os.path.join(profile, 'Bookmarks'),
+            'addresses': os.path.join(profile, 'Web Data'),
             'autofill': os.path.join(profile, 'Web Data'),
             'history': os.path.join(profile, 'History'),
             'search': os.path.join(profile, 'Web Data'),
@@ -398,6 +502,127 @@ class ChromiumBrowser(Browser):
                         {'url': row[1], 'username': row[2], 'password': row[3],
                          'note': row[4]}, replace=replace)
                     count += 1
+        return count
+
+    def _sqlite_columns(self, path, table):
+        """The names of the columns of a table (or an empty set)"""
+        rows = self._open_sqlite(path, f'PRAGMA table_info("{table}")')
+        return {row[1] for row in rows}
+
+    @staticmethod
+    def _sqlite_select(columns, wanted):
+        """A SELECT list naming each wanted column, NULL where the table lacks it"""
+        return ', '.join(f'"{column}"' if column in columns else 'NULL'
+            for column in wanted)
+
+    @staticmethod
+    def _address_data(data, guid, date_modified, use_date, use_count, record_type):
+        """Complete the data of an address entry with its metadata"""
+        if guid:
+            data['guid'] = guid
+        if use_count:
+            data['use_count'] = int(use_count)
+        if date_modified:
+            data['date_modified'] = unix_second_time(date_modified)
+        if use_date:
+            data['date_last_used'] = unix_second_time(use_date)
+        if record_type is not None:
+            data['record_type'] = int(record_type)
+        return data
+
+    def _import_address_tokens(self, path, meta_table, token_table, with_record_type,
+            replace=True):
+        """Import the addresses of a (metadata, type tokens) table pair"""
+        columns = self._sqlite_columns(path, meta_table)
+        if not columns:
+            return 0
+        wanted = ("guid", "date_modified", "use_date", "use_count") \
+            + (("record_type",) if with_record_type else ())
+        rows, tokens = self._open_sqlite(path, [
+            f'SELECT {self._sqlite_select(columns, wanted)} FROM "{meta_table}"',  # nosec B608 : table names come from the hardcoded layouts
+            f'SELECT guid, type, value FROM "{token_table}" ORDER BY guid, type'])  # nosec B608 : table names come from the hardcoded layouts
+        typed = {}
+        for guid, field_type, value in tokens:
+            if guid is None or value is None or isinstance(value, bytes):
+                continue
+            typed.setdefault(guid, {}).setdefault(int(field_type), []).append(str(value))
+        count = 0
+        for row in rows:
+            guid, date_modified, use_date, use_count = row[:4]
+            record_type = row[4] if with_record_type else None
+            data = {}
+            for field_type, values in sorted(typed.get(guid, {}).items()):
+                data[CHROMIUM_ADDRESS_TYPES.get(field_type, f'type_{field_type}')] = \
+                    '; '.join(values)
+            self._add_entry('addresses', _address_name(data),
+                self._address_data(data, guid, date_modified, use_date, use_count,
+                    record_type), replace=replace)
+            count += 1
+        return count
+
+    def _import_address_legacy(self, path, replace=True):
+        """Import the addresses of the legacy autofill_profiles layout"""
+        columns = self._sqlite_columns(path, 'autofill_profiles')
+        if not columns or 'guid' not in columns:
+            return 0
+        side = {}
+        for side_table, side_columns in CHROMIUM_ADDRESS_LEGACY_SIDE_TABLES:
+            side_present = self._sqlite_columns(path, side_table)
+            if 'guid' not in side_present:
+                continue
+            wanted = [(column, key) for column, key in side_columns
+                if column in side_present]
+            if not wanted:
+                continue
+            rows = self._open_sqlite(path,
+                f'SELECT guid, {", ".join(column for column, _ in wanted)} '  # nosec B608 : table names come from the hardcoded side tables
+                f'FROM "{side_table}" ORDER BY rowid')  # nosec B608 : table names come from the hardcoded side tables
+            for record in rows:
+                fields = side.setdefault(record[0], {})
+                for (_, key), value in zip(wanted, record[1:]):
+                    if value is None or isinstance(value, bytes):
+                        continue
+                    fields.setdefault(key, []).append(str(value))
+        wanted = ("guid", "date_modified", "use_date", "use_count") \
+            + tuple(column for column, _ in CHROMIUM_ADDRESS_LEGACY_COLUMNS)
+        rows = self._open_sqlite(path,
+            f'SELECT {self._sqlite_select(columns, wanted)} FROM "autofill_profiles"')  # nosec B608 : hardcoded table name
+        count = 0
+        for record in rows:
+            guid, date_modified, use_date, use_count = record[:4]
+            data = {}
+            for key, values in side.get(guid, {}).items():
+                data[key] = '; '.join(values)
+            for (_, key), value in zip(CHROMIUM_ADDRESS_LEGACY_COLUMNS, record[4:]):
+                if value is None or isinstance(value, bytes):
+                    continue
+                data[key] = str(value)
+            self._add_entry('addresses', _address_name(data),
+                self._address_data(data, guid, date_modified, use_date, use_count,
+                    None), replace=replace)
+            count += 1
+        return count
+
+    def _import_addresses(self, path, replace=True):
+        """Import the saved addresses (identity) of a 'Web Data' sqlite database.
+
+        Chromium kept the addresses in three layouts : autofill_profiles with
+        its autofill_profile_names, _emails and _phones side tables (schema
+        version < 113), local_addresses and contact_info with their type token
+        tables (version 113 to 133) and addresses with address_type_tokens
+        (version >= 134). Every layout found in the database is imported."""
+        tables = self._open_sqlite(path,
+            "SELECT name FROM sqlite_master WHERE type='table'")
+        tables = {row[0] for row in tables}
+        count = 0
+        for meta_table, token_table, with_record_type in CHROMIUM_ADDRESS_LAYOUTS:
+            if meta_table in tables and token_table in tables:
+                count += self._import_address_tokens(path, meta_table, token_table,
+                    with_record_type, replace=replace)
+        if 'autofill_profiles' in tables:
+            count += self._import_address_legacy(path, replace=replace)
+        if not count:
+            log.warning("No address table found in %s layout(s)", mask_name(path))
         return count
 
     def _import_autofill(self, path, replace=True):
