@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>pycoffer.coffers package &#8212; PyCoffer  documentation</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=27fed22d" />
+    <script src="../_static/documentation_options.js?v=5929fcd5"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="pycoffer.plugins package" href="pycoffer.plugins.html" />
+    <link rel="prev" title="pycoffer package" href="pycoffer.html" />
+   
+  <link rel="stylesheet" href="../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="pycoffer-coffers-package">
+<h1>pycoffer.coffers package<a class="headerlink" href="#pycoffer-coffers-package" title="Link to this heading">¶</a></h1>
+<section id="submodules">
+<h2>Submodules<a class="headerlink" href="#submodules" title="Link to this heading">¶</a></h2>
+</section>
+<section id="module-pycoffer.coffers.bank">
+<span id="pycoffer-coffers-bank-module"></span><h2>pycoffer.coffers.bank module<a class="headerlink" href="#module-pycoffer.coffers.bank" title="Link to this heading">¶</a></h2>
+<p>CofferBank : maximum security</p>
+<ul class="simple">
+<li><p>Double encryption with Aes and Nacl</p></li>
+<li><p>Compression with pyzstd</p></li>
+</ul>
+<p>Usage :</p>
+<ul class="simple">
+<li><p>Confidential datas</p></li>
+</ul>
+<dl class="py class">
+<dt class="sig sig-object py" id="pycoffer.coffers.bank.CofferBank">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">pycoffer.coffers.bank.</span></span><span class="sig-name descname"><span class="pre">CofferBank</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fileobj</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto_flush</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backup</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coffer_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">secure_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.bank.CofferBank" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="pycoffer.html#pycoffer.Coffer" title="pycoffer.Coffer"><code class="xref py py-class docutils literal notranslate"><span class="pre">Coffer</span></code></a></p>
+<p>Container encrypted with AES (aesfile), each file encrypted with Nacl (naclfile).</p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="pycoffer.coffers.bank.CofferBank.chunked_container">
+<span class="sig-name descname"><span class="pre">chunked_container</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></span><a class="headerlink" href="#pycoffer.coffers.bank.CofferBank.chunked_container" title="Link to this definition">¶</a></dt>
+<dd><p>True if the coffer file is made of authenticated chunks (it can be in the legacy format)</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="pycoffer.coffers.bank.CofferBank.chunked_members">
+<span class="sig-name descname"><span class="pre">chunked_members</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></span><a class="headerlink" href="#pycoffer.coffers.bank.CofferBank.chunked_members" title="Link to this definition">¶</a></dt>
+<dd><p>True if each member is a file of encrypted chunks (it can be in the legacy format)</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.bank.CofferBank.crypt_open">
+<span class="sig-name descname"><span class="pre">crypt_open</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'r'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.bank.CofferBank.crypt_open" title="Link to this definition">¶</a></dt>
+<dd><p>Return an encrypting open function, to encrypt external files for example.
+Use keys of the coffer.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.bank.CofferBank.derive">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">derive</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.bank.CofferBank.derive" title="Link to this definition">¶</a></dt>
+<dd><p>Derive a config.</p>
+<p>The key depends on the KDF profile of the cryptor (aesfile, naclfile),
+which is not stored in the encrypted files. Put ‘coffer_kdf_profile’
+and/or ‘secure_kdf_profile’ in the config to pin it (otherwise the
+default profile of the installed library is used).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.bank.CofferBank.gen_params">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">gen_params</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.bank.CofferBank.gen_params" title="Link to this definition">¶</a></dt>
+<dd><p>Generate params for a new store : keys, … as a dict</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pycoffer.coffers.bank.open">
+<span class="sig-prename descclassname"><span class="pre">pycoffer.coffers.bank.</span></span><span class="sig-name descname"><span class="pre">open</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'rb'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto_flush</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">True</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backup</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">secure_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coffer_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.bank.open" title="Link to this definition">¶</a></dt>
+<dd><p>Open a CofferBank file in binary mode.</p>
+<p>The filename argument can be an actual filename (a str or bytes object), or
+an existing file object to read from or write to.</p>
+<p>The mode argument can be “r”, “rb”, “w”, “wb”, “x”, “xb”, “a” or “ab” for
+binary mode.</p>
+<p>For binary mode, this function is equivalent to the CofferBank constructor:
+CofferBank(filename, mode, coffer_key). In this case, the encoding, errors
+and newline arguments must not be provided.</p>
+</dd></dl>
+
+</section>
+<section id="module-pycoffer.coffers.market">
+<span id="pycoffer-coffers-market-module"></span><h2>pycoffer.coffers.market module<a class="headerlink" href="#module-pycoffer.coffers.market" title="Link to this heading">¶</a></h2>
+<p>MarketStore :</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>For tests only : do not use it for real-world data</strong> (see S11 in
+SECURITY_AUDIT.md). Only the <strong>content</strong> of the files is encrypted :</p>
+<ul class="simple">
+<li><p>names, sizes and dates of the files are <strong>public</strong> (readable without the key),</p></li>
+<li><p>the structure of the container is <strong>not authenticated</strong> : without the key,
+an attacker can remove or swap a file and nothing detects it.</p></li>
+</ul>
+<p>Use <code class="docutils literal notranslate"><span class="pre">CofferBank</span></code> or <code class="docutils literal notranslate"><span class="pre">CofferStore</span></code> for data which matter. Opening a
+<code class="docutils literal notranslate"><span class="pre">CofferMarket</span></code> emits an <code class="xref py py-class docutils literal notranslate"><span class="pre">pycoffer.InsecureCofferWarning</span></code>.</p>
+</div>
+<ul class="simple">
+<li><p>File encyption with Nacl</p></li>
+<li><p>Coffer compression with Pyzstd</p></li>
+<li><p>Autoflush disable : close coffer or call flush to write update to coffer file.</p></li>
+</ul>
+<p>Usage:</p>
+<ul class="simple">
+<li><p>Tests, benchmarks, archiving non confidential big files</p></li>
+</ul>
+<dl class="py class">
+<dt class="sig sig-object py" id="pycoffer.coffers.market.CofferMarket">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">pycoffer.coffers.market.</span></span><span class="sig-name descname"><span class="pre">CofferMarket</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fileobj</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto_flush</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backup</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">secure_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.market.CofferMarket" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="pycoffer.html#pycoffer.Coffer" title="pycoffer.Coffer"><code class="xref py py-class docutils literal notranslate"><span class="pre">Coffer</span></code></a></p>
+<p>Container only compressed (zstd), the content of each file is encrypted with Nacl.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>For tests only, never for real-world data.</strong>
+Names, sizes and dates of the files are not encrypted, and the
+container is not authenticated : a file can be removed or swapped
+without the key and without any error. Use <code class="docutils literal notranslate"><span class="pre">CofferBank</span></code> or
+<code class="docutils literal notranslate"><span class="pre">CofferStore</span></code> instead. An <code class="xref py py-class docutils literal notranslate"><span class="pre">pycoffer.InsecureCofferWarning</span></code>
+is emitted when a <code class="docutils literal notranslate"><span class="pre">CofferMarket</span></code> is opened.</p>
+</div>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="pycoffer.coffers.market.CofferMarket.chunked_members">
+<span class="sig-name descname"><span class="pre">chunked_members</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></span><a class="headerlink" href="#pycoffer.coffers.market.CofferMarket.chunked_members" title="Link to this definition">¶</a></dt>
+<dd><p>True if each member is a file of encrypted chunks (it can be in the legacy format)</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.market.CofferMarket.crypt_open">
+<span class="sig-name descname"><span class="pre">crypt_open</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'r'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.market.CofferMarket.crypt_open" title="Link to this definition">¶</a></dt>
+<dd><p>Return an encrypting open function, to encrypt external files for example.
+Use keys of the coffer.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.market.CofferMarket.derive">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">derive</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.market.CofferMarket.derive" title="Link to this definition">¶</a></dt>
+<dd><p>Derive a config.</p>
+<p>The key depends on the KDF profile of the cryptor (aesfile, naclfile),
+which is not stored in the encrypted files. Put ‘coffer_kdf_profile’
+and/or ‘secure_kdf_profile’ in the config to pin it (otherwise the
+default profile of the installed library is used).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.market.CofferMarket.gen_params">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">gen_params</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.market.CofferMarket.gen_params" title="Link to this definition">¶</a></dt>
+<dd><p>Generate params for a new store : keys, … as a dict</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="pycoffer.coffers.market.CofferMarket.insecure_warning">
+<span class="sig-name descname"><span class="pre">insecure_warning</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'CofferMarket</span> <span class="pre">is</span> <span class="pre">for</span> <span class="pre">tests</span> <span class="pre">only</span> <span class="pre">and</span> <span class="pre">must</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">used</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">real</span> <span class="pre">world</span> <span class="pre">:</span> <span class="pre">names,</span> <span class="pre">sizes</span> <span class="pre">and</span> <span class="pre">dates</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">files</span> <span class="pre">are</span> <span class="pre">public</span> <span class="pre">and</span> <span class="pre">the</span> <span class="pre">structure</span> <span class="pre">of</span> <span class="pre">the</span> <span class="pre">coffer</span> <span class="pre">is</span> <span class="pre">not</span> <span class="pre">authenticated</span> <span class="pre">(a</span> <span class="pre">file</span> <span class="pre">can</span> <span class="pre">be</span> <span class="pre">removed</span> <span class="pre">or</span> <span class="pre">swapped</span> <span class="pre">without</span> <span class="pre">the</span> <span class="pre">key).</span> <span class="pre">Use</span> <span class="pre">CofferBank</span> <span class="pre">or</span> <span class="pre">CofferStore.'</span></span><a class="headerlink" href="#pycoffer.coffers.market.CofferMarket.insecure_warning" title="Link to this definition">¶</a></dt>
+<dd><p>If not None, the text of the warning (<code class="xref py py-class docutils literal notranslate"><span class="pre">InsecureCofferWarning</span></code>)
+emitted each time a coffer of this type is opened. Used by the coffer types
+which are for tests only (not for real-world data).</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pycoffer.coffers.market.open">
+<span class="sig-prename descclassname"><span class="pre">pycoffer.coffers.market.</span></span><span class="sig-name descname"><span class="pre">open</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'rb'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto_flush</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backup</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">secure_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.market.open" title="Link to this definition">¶</a></dt>
+<dd><p>Open a CofferMarket file in binary mode.</p>
+<p>The filename argument can be an actual filename (a str or bytes object), or
+an existing file object to read from or write to.</p>
+<p>The mode argument can be “r”, “rb”, “w”, “wb”, “x”, “xb”, “a” or “ab” for
+binary mode.</p>
+<p>For binary mode, this function is equivalent to the CofferMarket constructor:
+CofferMarket(filename, mode, secret_key). In this case, the encoding, errors
+and newline arguments must not be provided.</p>
+</dd></dl>
+
+</section>
+<section id="module-pycoffer.coffers.null">
+<span id="pycoffer-coffers-null-module"></span><h2>pycoffer.coffers.null module<a class="headerlink" href="#module-pycoffer.coffers.null" title="Link to this heading">¶</a></h2>
+<p>NullStore :</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>For tests only : do not use it for real-world data.</strong> Nothing is
+encrypted nor authenticated (compression only) : anybody can read and
+modify the coffer. Opening a <code class="docutils literal notranslate"><span class="pre">CofferNull</span></code> emits an
+<code class="xref py py-class docutils literal notranslate"><span class="pre">pycoffer.InsecureCofferWarning</span></code>.</p>
+</div>
+<ul class="simple">
+<li><p>No encyption at all !!! for testing only</p></li>
+<li><p>Coffer compression with Pyzstd</p></li>
+<li><p>Files use internal open</p></li>
+<li><p>Autoflush disable : close coffer or call flush to write update to coffer file.</p></li>
+</ul>
+<dl class="py class">
+<dt class="sig sig-object py" id="pycoffer.coffers.null.CofferNull">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">pycoffer.coffers.null.</span></span><span class="sig-name descname"><span class="pre">CofferNull</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fileobj</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto_flush</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backup</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.null.CofferNull" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="pycoffer.html#pycoffer.Coffer" title="pycoffer.Coffer"><code class="xref py py-class docutils literal notranslate"><span class="pre">Coffer</span></code></a></p>
+<p>A coffer without any encryption (compression only) : for tests, never for secrets.</p>
+<div class="admonition warning">
+<p class="admonition-title">Warning</p>
+<p><strong>For tests only, never for real-world data.</strong> The coffer is readable
+and modifiable by anybody. An <code class="xref py py-class docutils literal notranslate"><span class="pre">pycoffer.InsecureCofferWarning</span></code>
+is emitted when a <code class="docutils literal notranslate"><span class="pre">CofferNull</span></code> is opened.</p>
+</div>
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.null.CofferNull.crypt_open">
+<span class="sig-name descname"><span class="pre">crypt_open</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'r'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.null.CofferNull.crypt_open" title="Link to this definition">¶</a></dt>
+<dd><p>Return an encrypting open function, to encrypt external files for example.
+Use keys of the coffer.</p>
+</dd></dl>
+
+<dl class="py attribute">
+<dt class="sig sig-object py" id="pycoffer.coffers.null.CofferNull.insecure_warning">
+<span class="sig-name descname"><span class="pre">insecure_warning</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">'CofferNull</span> <span class="pre">is</span> <span class="pre">for</span> <span class="pre">tests</span> <span class="pre">only</span> <span class="pre">and</span> <span class="pre">must</span> <span class="pre">not</span> <span class="pre">be</span> <span class="pre">used</span> <span class="pre">in</span> <span class="pre">the</span> <span class="pre">real</span> <span class="pre">world</span> <span class="pre">:</span> <span class="pre">nothing</span> <span class="pre">is</span> <span class="pre">encrypted</span> <span class="pre">nor</span> <span class="pre">authenticated</span> <span class="pre">(compression</span> <span class="pre">only).</span> <span class="pre">Use</span> <span class="pre">CofferBank</span> <span class="pre">or</span> <span class="pre">CofferStore.'</span></span><a class="headerlink" href="#pycoffer.coffers.null.CofferNull.insecure_warning" title="Link to this definition">¶</a></dt>
+<dd><p>If not None, the text of the warning (<code class="xref py py-class docutils literal notranslate"><span class="pre">InsecureCofferWarning</span></code>)
+emitted each time a coffer of this type is opened. Used by the coffer types
+which are for tests only (not for real-world data).</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pycoffer.coffers.null.open">
+<span class="sig-prename descclassname"><span class="pre">pycoffer.coffers.null.</span></span><span class="sig-name descname"><span class="pre">open</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'rb'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto_flush</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backup</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.null.open" title="Link to this definition">¶</a></dt>
+<dd><p>Open a CofferNull file in binary mode.</p>
+<p>The filename argument can be an actual filename (a str or bytes object), or
+an existing file object to read from or write to.</p>
+<p>The mode argument can be “r”, “rb”, “w”, “wb”, “x”, “xb”, “a” or “ab” for
+binary mode.</p>
+<p>For binary mode, this function is equivalent to the CofferNull constructor:
+CofferNull(filename, mode). In this case, the encoding, errors
+and newline arguments must not be provided.</p>
+</dd></dl>
+
+</section>
+<section id="module-pycoffer.coffers.store">
+<span id="pycoffer-coffers-store-module"></span><h2>pycoffer.coffers.store module<a class="headerlink" href="#module-pycoffer.coffers.store" title="Link to this heading">¶</a></h2>
+<p>CofferStore : fast and small</p>
+<ul class="simple">
+<li><p>Coffer encryption with Nacl</p></li>
+<li><p>File compression with Pyzstd</p></li>
+<li><p>Autoflush disable : close coffer or call flush to write update to coffer file.</p></li>
+<li><p>Files are store in clear in temp directory</p></li>
+</ul>
+<p>Usage:</p>
+<ul class="simple">
+<li><p>Archiving : can use external zstd dict to maximize data compression</p></li>
+</ul>
+<dl class="py class">
+<dt class="sig sig-object py" id="pycoffer.coffers.store.CofferStore">
+<span class="property"><span class="k"><span class="pre">class</span></span><span class="w"> </span></span><span class="sig-prename descclassname"><span class="pre">pycoffer.coffers.store.</span></span><span class="sig-name descname"><span class="pre">CofferStore</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">fileobj</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto_flush</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backup</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coffer_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.store.CofferStore" title="Link to this definition">¶</a></dt>
+<dd><p>Bases: <a class="reference internal" href="pycoffer.html#pycoffer.Coffer" title="pycoffer.Coffer"><code class="xref py py-class docutils literal notranslate"><span class="pre">Coffer</span></code></a></p>
+<dl class="py attribute">
+<dt class="sig sig-object py" id="pycoffer.coffers.store.CofferStore.chunked_container">
+<span class="sig-name descname"><span class="pre">chunked_container</span></span><span class="property"><span class="w"> </span><span class="p"><span class="pre">=</span></span><span class="w"> </span><span class="pre">True</span></span><a class="headerlink" href="#pycoffer.coffers.store.CofferStore.chunked_container" title="Link to this definition">¶</a></dt>
+<dd><p>Container encrypted with Nacl (naclfile), files only compressed in the temporary directory.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.store.CofferStore.crypt_open">
+<span class="sig-name descname"><span class="pre">crypt_open</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'r'</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.store.CofferStore.crypt_open" title="Link to this definition">¶</a></dt>
+<dd><p>Return an encrypting open function, to encrypt external files for example.
+Use keys of the coffer.</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.store.CofferStore.derive">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">derive</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">config</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.store.CofferStore.derive" title="Link to this definition">¶</a></dt>
+<dd><p>Derive a config.</p>
+<p>The key depends on the KDF profile of the cryptor (aesfile, naclfile),
+which is not stored in the encrypted files. Put ‘coffer_kdf_profile’
+and/or ‘secure_kdf_profile’ in the config to pin it (otherwise the
+default profile of the installed library is used).</p>
+</dd></dl>
+
+<dl class="py method">
+<dt class="sig sig-object py" id="pycoffer.coffers.store.CofferStore.gen_params">
+<span class="property"><span class="k"><span class="pre">classmethod</span></span><span class="w"> </span></span><span class="sig-name descname"><span class="pre">gen_params</span></span><span class="sig-paren">(</span><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.store.CofferStore.gen_params" title="Link to this definition">¶</a></dt>
+<dd><p>Generate params for a new store : keys, … as a dict</p>
+</dd></dl>
+
+</dd></dl>
+
+<dl class="py function">
+<dt class="sig sig-object py" id="pycoffer.coffers.store.open">
+<span class="sig-prename descclassname"><span class="pre">pycoffer.coffers.store.</span></span><span class="sig-name descname"><span class="pre">open</span></span><span class="sig-paren">(</span><em class="sig-param"><span class="n"><span class="pre">filename</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">mode</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">'rb'</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">auto_flush</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">False</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">backup</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="n"><span class="pre">coffer_key</span></span><span class="o"><span class="pre">=</span></span><span class="default_value"><span class="pre">None</span></span></em>, <em class="sig-param"><span class="o"><span class="pre">**</span></span><span class="n"><span class="pre">kwargs</span></span></em><span class="sig-paren">)</span><a class="headerlink" href="#pycoffer.coffers.store.open" title="Link to this definition">¶</a></dt>
+<dd><p>Open a CofferStore file in binary mode.</p>
+<p>The filename argument can be an actual filename (a str or bytes object), or
+an existing file object to read from or write to.</p>
+<p>The mode argument can be “r”, “rb”, “w”, “wb”, “x”, “xb”, “a” or “ab” for
+binary mode.</p>
+<p>For binary mode, this function is equivalent to the CofferStore constructor:
+CofferStore(filename, mode, aes_key). In this case, the encoding, errors
+and newline arguments must not be provided.</p>
+</dd></dl>
+
+</section>
+<section id="module-pycoffer.coffers">
+<span id="module-contents"></span><h2>Module contents<a class="headerlink" href="#module-pycoffer.coffers" title="Link to this heading">¶</a></h2>
+</section>
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../index.html">PyCoffer</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1"><a class="reference internal" href="../usage/index.html">User manual</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../dev/index.html">Developer manual</a></li>
+<li class="toctree-l1 current"><a class="reference internal" href="modules.html">API</a><ul class="current">
+<li class="toctree-l2 current"><a class="reference internal" href="pycoffer.html">pycoffer package</a><ul class="current">
+<li class="toctree-l3 current"><a class="reference internal" href="pycoffer.html#subpackages">Subpackages</a></li>
+<li class="toctree-l3"><a class="reference internal" href="pycoffer.html#submodules">Submodules</a></li>
+<li class="toctree-l3"><a class="reference internal" href="pycoffer.html#module-pycoffer.config">pycoffer.config module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="pycoffer.html#module-pycoffer.main">pycoffer.main module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="pycoffer.html#module-pycoffer.main_cli">pycoffer.main_cli module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="pycoffer.html#module-pycoffer.main_lib">pycoffer.main_lib module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="pycoffer.html#module-pycoffer.main_static">pycoffer.main_static module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="pycoffer.html#module-pycoffer.malloc">pycoffer.malloc module</a></li>
+<li class="toctree-l3"><a class="reference internal" href="pycoffer.html#module-pycoffer">Module contents</a></li>
+</ul>
+</li>
+</ul>
+</li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../index.html">Documentation overview</a><ul>
+  <li><a href="modules.html">API</a><ul>
+  <li><a href="pycoffer.html">pycoffer package</a><ul>
+      <li>Previous: <a href="pycoffer.html" title="previous chapter">pycoffer package</a></li>
+      <li>Next: <a href="pycoffer.plugins.html" title="next chapter">pycoffer.plugins package</a></li>
+  </ul></li>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.2.0</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="../_sources/api/pycoffer.coffers.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>
