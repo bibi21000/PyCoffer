@@ -42,11 +42,18 @@ def build(conf, target, coffers, profiles, extractor, no_drill):
 @cli.command(help='Drill the survival USB key.')
 @click.argument('target')
 @main_lib.opt_configuration
-def drill(conf, target):
+@click.option('--report', default=None,
+    help='Write the dated drill report to this file (kept with the keys).')
+@click.option('--no-layer3', is_flag=True, default=False,
+    help="Skip the layer 3 proof (compile + selftest + extraction).")
+def drill(conf, target, report, no_layer3):
     plg = Survival()
     try:
-        lines = plg.drill(target, conf=conf)
+        lines = plg.drill(target, conf=conf, layer3=not no_layer3,
+            report=report)
     except SurvivalError as exc:
+        if report is not None:
+            click.echo(f'report written to {report}')
         raise click.ClickException(str(exc)) from None
     for line in lines:
         click.echo(line)

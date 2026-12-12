@@ -154,6 +154,53 @@ def test_drill_detects_missing_file(env):
         Survival().drill(env.target, conf=env.conf)
 
 
+def test_drill_runs_the_layer3_proof(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    lines = Survival().drill(env.target, conf=env.conf)
+    assert any('layer 3: compiled' in line for line in lines)
+    assert any('layer 3: selftest ok' in line for line in lines)
+    assert any('layer 3: extraction round trip ok' in line for line in lines)
+
+
+def test_drill_without_layer3(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    lines = Survival().drill(env.target, conf=env.conf, layer3=False)
+    assert not any('layer 3' in line for line in lines)
+
+
+def test_drill_report(env, random_path):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    report = os.path.join(random_path, 'reports', 'drill.txt')
+    lines = Survival().drill(env.target, conf=env.conf, report=report)
+    assert any('report: written' in line for line in lines)
+    with open(report) as f:
+        content = f.read()
+    assert 'Status : OK' in content
+    assert 'Date :' in content
+    assert 'layer 3: selftest ok' in content
+
+
+def test_drill_report_on_failure(env, random_path):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    report = os.path.join(random_path, 'reports', 'drill.txt')
+    with open(os.path.join(env.target, 'coffers', 'surv.coffer'), 'ab') as f:
+        f.write(b'tampered')
+    with pytest.raises(SurvivalError, match='drill failed'):
+        Survival().drill(env.target, conf=env.conf, layer3=False, report=report)
+    with open(report) as f:
+        assert 'Status : FAILED' in f.read()
+
+
+def test_drill_layer3_detects_vectors_tampering(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    answer = os.path.join(env.target, 'extractor', 'vectors', 'v1', 'ANSWER.txt')
+    with open(answer, 'a') as f:
+        f.write('member extra.bin\n')
+    Survival()._write_manifest(env.target)
+    with pytest.raises(SurvivalError, match='layer 3: selftest failed'):
+        Survival().drill(env.target, conf=env.conf)
+
+
 def test_drill_needs_a_build(env):
     with pytest.raises(SurvivalError, match='build the key first'):
         Survival().drill(env.target, conf=env.conf)

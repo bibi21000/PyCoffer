@@ -13,10 +13,12 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import datetime
+import glob
 import hashlib
 import logging
 import os
 import shutil
+import subprocess
 import tempfile
 from typing import ClassVar
 
@@ -43,6 +45,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         'profiles': 'The profiles file to copy on the key (default : none).',
         'extractor': 'The directory of the layer 3 extractor sources (default : the extractor/ directory of the sources tree, see SURVIVAL_KEY.md D2).',
         'drill': 'Run the drill after the build (default : true).',
+        'layer3': 'Run the layer 3 proof during the drill : compile the extractor of the key, selftest it and extract through it (default : true, see SURVIVAL_KEY.md D3).',
+        'report': 'Write the dated drill report to this file (kept with the keys, never on the key).',
     }
     profile_required = ('target',)
 
@@ -57,12 +61,14 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     )
 
     def profile_run(self, dry=False, target=None, conf=None, coffers=None,
-            profiles=None, extractor=None, drill=True):
+            profiles=None, extractor=None, drill=True, layer3=True,
+            report=None):
         """Build (and drill) the survival key (step of a profile)"""
         if dry is True:
             return [f'would build the survival key in {target}']
         return self.build(target, conf=conf, coffers=coffers,
-            profiles=profiles, extractor=extractor, drill=drill)
+            profiles=profiles, extractor=extractor, drill=drill,
+            layer3=layer3, report=report)
 
     @reify
     def _imp_lib_cli(cls):
@@ -139,7 +145,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         return count
 
     def build(self, target, conf=None, coffers=None, profiles=None,
-            extractor=None, drill=True):
+            extractor=None, drill=True, layer3=True, report=None):
         """Build the survival key in ``target`` (the recipe of SURVIVAL_KEY.md D2).
 
         Copies the survival coffers of the configuration, the layer 3
@@ -195,18 +201,30 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         count = self._write_manifest(target)
         lines.append(f'{self.MANIFEST}: {count} file(s)')
         if drill is True:
-            lines.extend(self.drill(target, conf=conf))
+            lines.extend(self.drill(target, conf=conf, layer3=layer3,
+                report=report))
         return lines
 
-    def drill(self, target, conf=None):
-        """Drill the survival key in ``target``.
+    def drill(self, target, conf=None, layer3=True, report=None):
+        """Drill the survival key in ``target`` (see SURVIVAL_KEY.md D3).
 
-        Verifies the checksums of the manifest, does a round trip in a
-        temporary coffer and opens every known coffer of the key read-only.
+        Proves restorability without touching real data : verifies the
+        checksums of the manifest, does a round trip in a temporary coffer,
+        opens every known coffer of the key read-only, then compiles the
+        layer 3 extractor from the sources of the key, runs its self-test
+        on its own vectors and extracts a temporary coffer through it.
 
+        Nothing on the key is ever modified : the compilation and the
+        extractions happen in a temporary directory.
+
+        :param layer3: run the layer 3 proof (default : true). Skipped
+            automatically when the checksums already failed.
+        :param report: write the dated drill report to this file (default :
+            print only). The report is written even when the drill fails,
+            to be kept with the keys (key C of the rule of three supports).
         :returns: the list of the report lines.
         :raises SurvivalError: on any failure (checksum, round trip,
-            integrity)."""
+            integrity, layer 3)."""
         target = os.path.abspath(target)
         manifest = os.path.join(target, self.MANIFEST)
         if not os.path.isfile(manifest):
@@ -233,9 +251,94 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                     errors.append(f'{rel}: not listed in the manifest')
         self._drill_round_trip(errors, lines)
         self._drill_coffers(target, conf, errors, lines)
+        if layer3 is True and not errors:
+            self._drill_layer3(target, errors, lines)
+        if report is not None:
+            self._write_report(report, lines, errors)
+            lines.append(f'report: written to {report}')
         if errors:
             raise SurvivalError('drill failed :\n' + '\n'.join(errors))
         return lines
+
+    def _write_report(self, path, lines, errors):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        with open(path, 'wt', encoding='utf-8') as f:
+            f.write('# SURVIVAL KEY DRILL REPORT\n\n')
+            f.write(f'Date : {now.strftime("%Y-%m-%d %H:%M:%S UTC")}\n')
+            f.write(f'Status : {"FAILED" if errors else "OK"}\n\n')
+            f.writelines(f'- {line}\n' for line in lines)
+            if errors:
+                f.write('\n## Errors\n\n')
+                f.writelines(f'- {err}\n' for err in errors)
+
+    def _drill_layer3(self, target, errors, lines):
+        """Compile the extractor of the key and prove it (never writes on the key)"""
+        src = os.path.join(target, self.EXTRACTOR_DIR)
+        if not os.path.isfile(os.path.join(src, 'extractor.c')):
+            errors.append(f'layer 3: extractor sources missing in {self.EXTRACTOR_DIR}/')
+            return
+        cc = shutil.which('cc') or shutil.which('gcc') or shutil.which('clang')
+        if cc is None:
+            errors.append('layer 3: no C compiler found (cc, gcc or clang)')
+            return
+        binary = 'extractor' if os.name != 'nt' else 'extractor.exe'
+        with tempfile.TemporaryDirectory(prefix='survival-layer3-') as tmp:
+            out = os.path.join(tmp, binary)
+            sources = sorted(glob.glob(os.path.join(src, '*.c')))
+            try:
+                proc = subprocess.run([cc, '-O2', '-o', out] + sources,
+                    capture_output=True, text=True, timeout=600, check=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                errors.append(f'layer 3: compile failed ({type(exc).__name__}: {exc})')
+                return
+            if proc.returncode != 0:
+                detail = (proc.stderr.strip().splitlines() or ['unknown error'])[-1]
+                errors.append(f'layer 3: compile failed ({detail[:200]})')
+                return
+            lines.append('layer 3: compiled (cc extractor/*.c)')
+            try:
+                proc = subprocess.run([out, '--selftest',
+                    os.path.join(src, 'vectors')],
+                    capture_output=True, text=True, timeout=300, check=False)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                errors.append(f'layer 3: selftest failed ({type(exc).__name__}: {exc})')
+                return
+            if proc.returncode != 0:
+                detail = (proc.stderr.strip().splitlines() or ['unknown error'])[-1]
+                errors.append(f'layer 3: selftest failed ({detail[:200]})')
+                return
+            lines.append('layer 3: selftest ok')
+            self._drill_layer3_extract(out, errors, lines)
+
+    def _drill_layer3_extract(self, binary, errors, lines):
+        """Extract a temporary coffer through the freshly compiled extractor"""
+        from nacl import utils
+        from nacl.secret import SecretBox
+
+        from pycoffer.coffers.survival import CofferSurvival
+        try:
+            payload = os.urandom(4096)
+            key = utils.random(SecretBox.KEY_SIZE)
+            with tempfile.TemporaryDirectory(prefix='survival-layer3-') as tmp:
+                coffer = os.path.join(tmp, 'drill.coffer')
+                out = os.path.join(tmp, 'restored')
+                with CofferSurvival(coffer, mode='wb', coffer_key=key) as ff:
+                    ff.write(payload, 'drill/member.bin')
+                proc = subprocess.run(
+                    [binary, 'extract', coffer, out, key.hex()],
+                    capture_output=True, text=True, timeout=300, check=False)
+                if proc.returncode != 0:
+                    detail = (proc.stderr.strip().splitlines() or ['unknown error'])[-1]
+                    errors.append(f'layer 3: extraction failed ({detail[:200]})')
+                    return
+                with open(os.path.join(out, 'drill', 'member.bin'), 'rb') as f:
+                    if f.read() != payload:
+                        errors.append('layer 3: extraction mismatch')
+                        return
+            lines.append('layer 3: extraction round trip ok')
+        except Exception as exc:  # noqa: BLE001
+            errors.append(f'layer 3: extraction failed ({type(exc).__name__}: {exc})')
 
     def _write_notice(self, target, described):
         now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')

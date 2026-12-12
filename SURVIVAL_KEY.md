@@ -257,17 +257,29 @@ SURVIVAL_KEY/
   data). The `NOTICE.md` on the key carries the restore steps, from the
   checksum verification to the `extract` command.
 
-#### D3 — `pycoffer rescue-drill` (P0)
+#### D3 — `pycoffer drill` (P0) — **implemented** (the rescue drill)
 
-Proves restorability without touching real data:
+Proves restorability without touching real data (nothing on the key is
+ever modified — the compilation and the extractions happen in a temporary
+directory):
 
 1. verify checksums (`MANIFEST.sha256`);
 2. create a temporary coffer, write, read back, compare;
 3. open **every** real coffer read-only, verify authenticity;
-4. build layer 3 from source and run `extractor --selftest vectors.bin`;
-5. print a report: OK / failure + date — kept with key C.
+4. build layer 3 from the sources **of the key** (`cc extractor/*.c`),
+   run `extractor --selftest extractor/vectors`, then extract a temporary
+   coffer through the freshly compiled binary and compare byte for byte
+   — the layer 1/layer 3 proof, exactly the CircleCI `survival` job, run
+   by the operator instead of CI;
+5. print a report: OK / failure + date. `--report PATH` (or the `report`
+   profile parameter) also writes it as a dated file — **kept with key C**
+   (the keys medium), never on the key itself. The report is written even
+   when the drill fails.
 
-Run at every key update. Any failure = invalid key.
+Run at every key update. Any failure = invalid key. The layer 3 proof is
+skipped automatically when the checksums already failed, and can be
+skipped with `--no-layer3` (or a machine without a C compiler, which is
+then reported as a failure).
 
 #### D4 — Format/version contract + rescue profile (P1)
 
