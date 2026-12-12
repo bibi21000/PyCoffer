@@ -1,276 +1,363 @@
-# SURVIVAL_KEY — La clé de survie PyCoffer
+# SURVIVAL_KEY — The PyCoffer Survival Key
 
-> **Statut :** spécification / feuille de route (document de travail)
-> **Prérequis :** lire [docs/usage/rescue.rst](docs/usage/rescue.rst) (concept LTB) et [AUDITS.md](AUDITS.md) (rapport v1.0)
+> **Status:** working specification / roadmap (living document — under active design, not published)
+> **Prerequisites:** read [docs/usage/rescue.rst](docs/usage/rescue.rst) (the LTB concept) and [AUDITS.md](AUDITS.md) (audit v1.0)
 
 ---
 
-## Partie 1 — Concept et explications
+## Part 1 — Concept
 
-### 1.1 Le scénario
+### 1.1 The scenario
 
-Imaginez que toutes les données connectées deviennent inaccessibles : prise de
-contrôle des comptes cloud, ransomware généralisé, lock-out de vos fournisseurs,
-disparition d'un hébergeur, censure, faillite... Le scénario « IA » n'est qu'un
-habillage : **les exigences de conception sont identiques** à celles d'un
-sinistre cloud classique.
+Imagine every connected data store becomes unreachable: cloud account takeover,
+generalized ransomware, provider lock-out, host bankruptcy, censorship... The
+"AI takeover" framing is just dressing: **the design requirements are identical**
+to a classic cloud-disaster scenario.
 
-Le seul moyen de survivre est de disposer, **hors ligne**, de :
+The only way to survive is to hold, **offline**:
 
-1. **Vos données personnelles**, chiffrées dans un conteneur intègre ;
-2. **Les clés de déchiffrement**, stockées sur un support *différent* ;
-3. **Les utilitaires** capables de relire ces données, sur **n'importe quel OS**.
+1. **Your personal data**, encrypted in an integrity-checked container;
+2. **The decryption keys**, stored on a *different* medium;
+3. **The utilities** able to read that data, on **any OS**, even decades later.
 
-### 1.2 Le principe : la règle des trois supports
+### 1.2 The rule of three supports
 
-| Support | Contenu | Pourquoi séparé ? |
+| Support | Content | Why separate? |
 |---|---|---|
-| **Clé A — Données** | Coffers (`bank`), utilitaires (`pycoffer_static.bin` / `.pyz`), notice | Volable seul : inutilisable sans la clé |
-| **Clé B — Clés** | Clés de déchiffrement (fichier, Yubikey, papier) | Volable seul : ne révèle rien |
-| **Clé C — Procédure** | Notice papier : checksums, phrase secrète maîtresse, étapes de restauration | Survit à la panne électronique |
+| **Key A — Data** | Coffers (`bank` type), readers, notice | Stolen alone: useless without the keys |
+| **Key B — Keys** | Decryption keys (file, Yubikey, paper) | Stolen alone: reveals nothing |
+| **Key C — Procedure** | Paper notice: checksums, master passphrase, restore steps | Survives electronic failure |
 
-La séparation A/B est la garantie centrale : **une clé volée ne vaut rien,
-l'autre seule ne vaut rien**. La séparation A/C protège contre la perte de
-mémoire humaine et la corruption des checksums.
+Separating A/B is the central guarantee: **one stolen key is worth nothing,
+the other alone is worth nothing**. Separating A/C protects against human
+memory loss and corrupted checksums.
 
-### 1.3 Pourquoi PyCoffer est le bon socle
+### 1.3 Why PyCoffer is the right foundation
 
-- Type **`bank`** : noms, tailles, structure **et** contenu chiffrés et
-  authentifiés — un attaquant ne peut ni lire, ni retirer, ni permuter un
-  fichier sans détection (voir le contre-exemple `market` dans le README et
-  les conclusions de l'audit dans [AUDITS.md](AUDITS.md)).
-- **`safepickle`** : un coffer hostile ne peut pas exécuter du code
-  (`UnsafePickleError`) — indispensable quand on ouvre des coffers vieux de
-  10 ans sur une machine qu'on ne contrôle plus.
-- **Plugins** (`password`, `chrome`, `opera`, `crypt`, `rsync`) : export de la
-  vie numérique réelle, pas seulement de fichiers.
-- **`static.sh` / Nuitka** : un binaire quasi autonome déjà documenté dans
-  [docs/usage/rescue.rst](docs/usage/rescue.rst) (concept LTB).
+- The **`bank`** type encrypts and authenticates names, sizes, structure **and**
+  content — an attacker cannot read, remove or swap a file undetected (see the
+  `market` counter-example in the README, and [AUDITS.md](AUDITS.md)).
+- **`safepickle`**: a hostile coffer cannot execute code (`UnsafePickleError`)
+  — essential when opening 10-year-old coffers on a machine you no longer
+  control.
+- **Plugins** (`password`, `chrome`, `opera`, `crypt`, `rsync`): exports real
+  digital life, not just files.
+- **`static.sh` / Nuitka** already produces a quasi-standalone binary
+  (see [docs/usage/rescue.rst](docs/usage/rescue.rst)) — now repositioned as an
+  optional convenience (see 2.1, L2 and Part 3, D1).
 
----
+### 1.4 The three-layer reader architecture
 
-## Partie 2 — Limitations et menaces
+The core lesson of the design discussions: no single artifact covers both
+"comfortable today" and "readable in 2075". So the key carries **three layers
+of readers**, each with its own lifetime:
 
-À connaître **avant** de se fier à la clé. Chaque limitation a une Parade (colonne
-de droite), implémentée ou planifiée en Partie 3.
-
-### 2.1 Menaces techniques
-
-| # | Limitation / menace | Impact | Parade |
-|---|---|---|---|
-| L1 | **Bootstrap** : pas de réseau ⇒ pas de `pip install`. Les utilitaires doivent être *sur* la clé. | Fatale si négligé | Utilitaires embarqués sur la clé (`.bin` Nuitka et/ou `.pyz`) |
-| L2 | **Binaire lié à libc** : `pycoffer_static.bin` reste lié à glibc (documenté dans rescue.rst). En 2075, il faut une libc compatible. | Le binaire ne démarre pas | Format `.pyz` + Python embarqué par OS sur la clé ; docker image de libc compatible (déjà suggéré dans rescue.rst) |
-| L3 | **Windows sans Python** : aucune install Python préinstallée. | Impossible d'ouvrir un `.pyz` | Python embarqué zippé sur la clé (`python-embed`) |
-| L4 | **Pérennité du format** : un coffer écrit en 2025 doit être lisible en 2075. | Données perdues | Contrat de version : coffer version X ⇔ reader version X, figé sur la clé |
-| L5 | **Bit rot des médias** : une clé USB non alimentée/peu utilisée se corrompt en 5–10 ans. | Perte silencieuse | 2–3 exemplaires sur supports différents, rafraîchissement annuel |
-| L6 | **Système de fichiers** : FAT32 limite à 4 Go/fichier ; NTFS illisible en écriture sous macOS. | Coffer tronqué ou illisible | **exFAT** obligatoire pour le volume de données |
-| L7 | **Altération physique de la clé A** : les utilitaires embarqués peuvent être remplacés. | Exécution de code hostile | Support read-only / switch de protection ; checksum papier de chaque binaire |
-| L8 | **Exfiltration à la restauration** : déchiffrer sur la machine compromise = fuite immédiate. | Tout est perdu à la fin | Procédure : restaurer sur machine **offline / live-USB** uniquement |
-| L9 | **Perte de la clé maîtresse** : un coffer sans clé = bruit chiffré. | Définitif | Copie papier de la clé (ou partage type Shamir en 2-de-3) |
-
-### 2.2 Limitations humaines
-
-- **Le drill n'est pas optionnel** : un backup jamais restauré n'est pas un
-  backup. Toute mise à jour de la clé doit passer par un test de restauration
-  complet (outil `rescue-drill`, phase D3).
-- **La notice doit être hors ligne et lisible sans ordinateur** pour les étapes
-  critiques (partie 4 est imprimable telle quelle).
-- **La rotation** : la vie numérique évolue (nouveaux comptes, nouvelles
-  photos). La clé a une date de péremption — celle de son dernier drill.
-
-### 2.3 Hors périmètre (assumé)
-
-- La Survival Key **ne protège pas** contre un adversaire qui a à la fois la
-  clé A et la clé B (cambriolage ciblé du même coffre-fort physique).
-- Elle n'est pas un canal de communication, seulement un coffre de reprise.
-- La confidentialité dépend de la force de la phrase maîtresse / de la clé B.
-
----
-
-## Partie 3 — Plan de développement (prioritaire)
-
-> **Objectif produit :** `make rescue-key` produit une clé USB complète et
-> vérifiée ; `pycoffer rescue-drill` prouve qu'elle est restaurable.
-
-### 3.1 Vue d'ensemble des phases
-
-| Phase | Livrable | Priorité | Effort estimé | Dépend de |
+| Layer | Artifact | Horizon | Role | Depends on |
 |---|---|---|---|---|
-| D1 | Build `.pyz` signé et auto-contenu (`make zipapp`) | **P0** | 1–2 j | rien |
-| D2 | Recette de clé `make rescue-key` + layout standard | **P0** | 2–3 j | D1 |
-| D3 | Commande `pycoffer rescue-drill` | **P0** | 1–2 j | D2 |
-| D4 | Contrat de version format/reader (`pycoffer version --contract`) | **P1** | 0,5 j | D1 |
-| D5 | Plugin Yubikey (HMAC-SHA1 challenge-response) | **P1** | 3–5 j | D2 |
-| D6 | Kit Windows : python-embed + lanceurs `.bat`/`.ps1` | **P1** | 1 j | D2 |
-| D7 | Notice offline + checksums papier générés automatiquement | **P1** | 1 j | D2, D3 |
-| D8 | CI : build reproductible du `.pyz` + artefact publié par release | **P2** | 1 j | D1 |
-| D9 | Partage Shamir de la clé maîtresse (2-de-3) | **P2** | 2 j | D5 |
+| 1 | PyCoffer (`pip install pycoffer`) | Today | Daily use, full features | living ecosystem |
+| 2 | Portable CPython runtime + `pycoffer.pyz` | ~2035 | Comfortable offline reader, any OS | a prebuilt runtime on the key |
+| 3 | **`extractor.c` + TweetNaCl + golden vectors** | 2075 | Fossil layer: minimal, auditable, recompilable anywhere | a human and a C compiler |
 
-**Total réaliste : ~3 semaines de développement à temps partiel.**
+Layer 3 is the survival guarantee: a single-file, read-only extractor, with
+vendored audited crypto, verified by golden test vectors, written in
+conservative C so that *any* future compiler accepts it. The source is the
+durable artifact; precompiled static binaries are only a convenience.
 
-### 3.2 Planning indicatif
+Language choice for layer 3 — **C, not Rust**: the criteria that make Rust the
+better choice for living code (memory safety, crates ecosystem, modern
+toolchain) are exactly the ones that do not matter for a fossil. What matters
+in 2075 is: a single self-contained file, an audited single-file crypto
+implementation (TweetNaCl — public domain, reference implementation, exists
+only in C), universal compiler availability (`cc *.c -o extractor` must work
+on an unknown machine), and universal human readability for audit. Rust would
+mean either depending on an ecosystem that may be gone, or hand-rolling crypto.
+The memory-safety argument is answered by **fuzzing the extractor now, once**
+(see D6): 800 lines of C exhausted by billions of hostile inputs beat a large
+Rust binary nobody can rebuild in 2075. Rust remains welcome for layers 1–2
+(maintained tooling), it is the wrong language for the fossil.
+
+Rejected alternatives, for the record:
+
+- **Nuitka binary as the primary reader** — still linked to glibc (documented
+  in rescue.rst), not cross-compilable, not auditable, and its single benefit
+  (no Python on host) is better served by layer 2. Kept as an optional Linux
+  convenience only.
+- **AppImage** — Linux-only (fails the multi-OS requirement), adds a
+  squashfs/runtime layer without improving longevity. Rejected outright.
+- **Single universal `.pyz`** — not viable: the cryptors rely on native
+  extensions (`pynacl`/libsodium, `pycryptodome`, `cryptography`, `pyzstd`)
+  which cannot be imported from inside a zip. Hence the portable-runtime +
+  thin-zipapp split of layer 2.
+
+---
+
+## Part 2 — Limitations and threats
+
+Know these **before** trusting the key. Each has a mitigation (implemented or
+planned in Part 3).
+
+### 2.1 Technical threats
+
+| # | Limitation / threat | Impact | Mitigation |
+|---|---|---|---|
+| L1 | **Bootstrap**: no network means no `pip install`; readers must live on the key | Fatal if neglected | Layers 2 and 3 carried by the key (D1, D6) |
+| L2 | **Nuitka binary is libc-linked** (documented in rescue.rst): in 2075 it needs a compatible libc | Binary won't start | Demoted to optional convenience; layer 2 runtimes (musl static Linux) and layer 3 source are libc-independent |
+| L3 | **Windows without Python**: no preinstalled interpreter | Cannot run a `.pyz` | Layer 2 ships an embedded Python per OS on the key |
+| L4 | **Native extensions in a zip**: `.so`/`.dll` cannot be imported from inside a `.pyz` | "One universal zipapp" is impossible | Layer 2 = portable runtime (native deps installed in it) + thin pure-Python zipapp |
+| L5 | **Format longevity**: a coffer written in 2025 must be readable in 2075 | Silent data loss | Version contract coffer-version ⇔ reader-version, pinned on the key (D4); golden vectors are the machine-checkable form of the contract (D6) |
+| L6 | **Media bit rot**: an unused USB stick corrupts in 5–10 years | Silent loss | 2–3 copies on different media, annual refresh |
+| L7 | **Filesystem**: FAT32 caps files at 4 GiB; NTFS is read-only on macOS | Truncated/unreadable coffer | **exFAT** mandatory for the data volume |
+| L8 | **Physical tampering of key A**: carried readers can be replaced | Hostile code execution | Read-only media / write-protect switch; paper checksums of every artifact (D7); layer 3 is small enough to audit by eye |
+| L9 | **Exfiltration at restore time**: decrypting on the compromised machine leaks everything | Total loss | Procedure: restore on an **offline / live-USB machine only** |
+| L10 | **Master key loss**: a coffer without its key is encrypted noise | Definitive | Paper copy of the key (or 2-of-3 Shamir split, D9) |
+
+### 2.2 Human limitations
+
+- **The drill is not optional**: a backup never restored is not a backup.
+  Every key update must pass a full restore drill (D3).
+- **The notice must be offline and human-readable** for the critical steps
+  (Part 4 is designed to be printed as-is).
+- **Rotation**: digital life evolves. The key has an expiry date — the date of
+  its last successful drill.
+
+### 2.3 Out of scope (by design)
+
+- The Survival Key does **not** protect against an adversary holding both key
+  A and key B (targeted burglary of the same safe).
+- It is a recovery vault, not a communication channel.
+- Confidentiality depends on the strength of the master passphrase / key B.
+
+---
+
+## Part 3 — Development plan (priority)
+
+> **Product goal:** `make rescue-key` produces a complete, verified USB key;
+> `pycoffer rescue-drill` proves it is restorable; `extractor` still decodes
+> the coffers decades later.
+
+### 3.1 Phases overview
+
+| Phase | Deliverable | Priority | Estimated effort | Depends on |
+|---|---|---|---|---|
+| D1 | Layer 2: portable CPython runtimes (musl-static Linux, python-embed Windows, PBS macOS) + native wheels installed + thin `pycoffer.pyz` | **P0** | 2–3 d | — |
+| D2 | Key recipe `make rescue-key` + standard layout | **P0** | 2–3 d | D1 |
+| D3 | `pycoffer rescue-drill` command | **P0** | 1–2 d | D2 |
+| D4 | Format/version contract (`pycoffer version --contract`), rescue profile (single cryptor) | **P1** | 1 d | D1 |
+| D5 | Yubikey plugin (HMAC-SHA1 challenge-response KDF) | **P1** | 3–5 d | D2 |
+| D6 | **Layer 3: fossil extractor** — single-file `extractor.c` + TweetNaCl + zstd decompress-only + golden vectors + fuzzing + multi-compiler build | **P1** | 4–6 d | D4 |
+| D7 | Offline notice + auto-generated paper checksums | **P1** | 1 d | D2, D3 |
+| D8 | CI: reproducible builds (`.pyz`, extractor, vectors) + release artifacts | **P2** | 1–2 d | D1, D6 |
+| D9 | 2-of-3 Shamir split of the master key | **P2** | 2 d | D5 |
+
+**Realistic total: ~3–4 weeks part-time.**
+
+### 3.2 Indicative schedule
 
 ```
-Semaine 1 : D1 (zipapp) ──► D4 (contrat version) ──► début D2
-Semaine 2 : D2 (recette rescue-key) ──► D3 (drill) ──► D6 (Windows)
-Semaine 3 : D7 (notice + checksums) ──► D5 (Yubikey) ──► D8, D9
-Jalon v1.0 : la clé de la semaine 3 passe un drill complet sur
-             Linux + Windows + macOS, à partir de la notice seule.
+Week 1: D1 (portable runtimes + zipapp) -> D4 (format contract + rescue profile)
+Week 2: D2 (key recipe) -> D3 (drill) -> start D6 (extractor skeleton + vectors)
+Week 3: D6 finished (fuzzing, multi-compiler) -> D7 (notice + paper checksums)
+Week 4: D5 (Yubikey) -> D8, D9 (CI, Shamir)
+v1.0 milestone: the key built in week 4 passes a full drill on Linux + Windows
+                + macOS, from the paper notice alone; the extractor decodes
+                all coffers after a fresh `cc *.c -o extractor` build.
 ```
 
-### 3.3 Détail des phases
+### 3.3 Phase details
 
-#### D1 — Zipapp `.pyz` (P0)
+#### D1 — Portable runtimes + zipapp (layer 2, P0)
 
-Un seul fichier exécutable avec n'importe quel Python ≥ 3.9, sans installation.
-`pycoffer/main_static.py` importe déjà tout le monde de façon aplatie : c'est
-la base idéale.
+One directory per OS on the key, no compilation by the maintainer:
 
-- **Faire :** cible `make zipapp` qui produit `pycoffer.pyz` (code + deps
-  `cofferfile`, `pyzstd`, `filelock` embarquées ; `click` optionnel).
-- **Tester :** `python3 pycoffer.pyz check system` sur Linux, macOS, Windows.
-- **Signer :** publication du sha256 dans les release notes + fichier
-  `pycoffer.pyz.sha256`.
+- `runtime-linux/`: **python-build-standalone, musl fully-static build** — runs
+  on any Linux regardless of glibc; solves the very problem rescue.rst laments.
+- `runtime-win/`: official embeddable CPython.
+- `runtime-macos/`: python-build-standalone.
+- Native wheels (`naclfile`/`pynacl`, `aesfile`/`pycryptodome`, `pyzstd`)
+  installed into each runtime's site-packages (`pip install --target`).
+- `pycoffer.pyz`: thin pure-Python top layer (pycoffer, cofferfile, click,
+  filelock) runnable by any host Python ≥ 3.9 **or** by the carried runtimes.
+- Verify: each runtime + `.pyz` runs `pycoffer check system` on a clean machine.
 
-#### D2 — Recette de clé (P0)
+#### D2 — Key recipe (P0)
 
-Layout standard, versionné, généré par `make rescue-key` :
+Standard, versioned layout generated by `make rescue-key`:
 
 ```
 SURVIVAL_KEY/
-├── pycoffer.pyz                 # utilitaire universel (D1)
-├── pycoffer_static.bin          # binaire Nuitka (déjà fait, static.sh)
-├── pycoffer_static.bin.infos    # infos système du build
-├── python-embed-win/            # Python embarqué Windows (D6)
+├── runtime-linux/  runtime-win/  runtime-macos/   # layer 2 (D1)
+├── pycoffer.pyz                                   # layer 2, thin top layer
+├── extractor/                                     # layer 3 (D6) — TEXT ONLY
+│   ├── extractor.c
+│   ├── tweetnacl.c / tweetnacl.h
+│   ├── zstd_dec.c ...
+│   ├── vectors.bin            # golden vectors (CI-generated by pycoffer)
+│   ├── FORMAT.md              # container format spec, plain text
+│   └── BUILD.txt              # one line: cc *.c -o extractor
+├── extractor-linux / -win.exe / -macos            # static binaries (convenience)
+├── pycoffer_static.bin / .infos                   # optional Nuitka convenience
 ├── coffers/
-│   ├── identity.coffer          # type bank
-│   ├── passwords.coffer         # plugin password
-│   └── browser.coffer           # plugins chrome/opera
-├── MANIFEST.sha256              # checksums de tout ce qui précède
-├── NOTICE.md                    # notice = Partie 4 de ce doc
-└── NOTICE.pdf                   # version imprimable
+│   ├── identity.coffer        # bank type, rescue profile
+│   ├── passwords.coffer       # password plugin
+│   └── browser.coffer         # chrome/opera plugins
+├── MANIFEST.sha256
+├── NOTICE.md / NOTICE.pdf
+└── (volume formatted exFAT — L7)
 ```
 
-- Le volume est **exFAT** (cf. L6).
-- Le script refuse de finir si un checksum manque ou si le drill échoue.
+- The script refuses to finish if a checksum is missing or the drill fails.
+- Survival coffers must use the **rescue profile** (see D4) so layer 3 can
+  decode them.
 
 #### D3 — `pycoffer rescue-drill` (P0)
 
-Commande qui prouve la restaurabilité sans toucher aux données réelles :
+Proves restorability without touching real data:
 
-1. vérifie les checksums (`MANIFEST.sha256`) ;
-2. crée un coffer temporaire, y écrit, le relit, compare ;
-3. ouvre **chaque** coffer réel en lecture seule et vérifie l'authenticité ;
-4. affiche un rapport : OK / échec + date, à conserver avec la clé.
+1. verify checksums (`MANIFEST.sha256`);
+2. create a temporary coffer, write, read back, compare;
+3. open **every** real coffer read-only, verify authenticity;
+4. build layer 3 from source and run `extractor --selftest vectors.bin`;
+5. print a report: OK / failure + date — kept with key C.
 
-À lancer à chaque mise à jour de la clé. Un échec = clé invalide.
+Run at every key update. Any failure = invalid key.
 
-#### D4 — Contrat de version (P1)
+#### D4 — Format/version contract + rescue profile (P1)
 
-`pycoffer version --contract` : affiche la version exacte du reader et le hash
-du format. Le fichier `pycoffer_static.bin.infos` existe déjà — généraliser le
-principe au `.pyz`. Règle documentée : **on ne met sur la clé que le reader
-exactement compatible avec les coffers présents.**
+- `pycoffer version --contract`: exact reader version + container-format
+  fingerprint (generalizes the existing `pycoffer_static.bin.infos`).
+- **Rescue profile**: survival coffers use a single, simplest-to-reimplement
+  cryptor (SecretBox / XSalsa20-Poly1305). Documented rule: only a reader
+  exactly compatible with the coffers present goes on the key.
+- Golden vectors (D6) are the machine-checkable form of this contract.
 
-#### D5 — Plugin Yubikey (P1)
+#### D5 — Yubikey plugin (P1)
 
-Dériver la clé maîtresse d'un secret Yubikey : HMAC-SHA1 challenge-response.
+Derive the master key from a Yubikey secret via HMAC-SHA1 challenge-response:
+a challenge (stored in clear on key C / paper) + the Yubikey secret yield the
+decryption key, **never stored** readable anywhere. Yubikey loss = vault lost
+unless the key was also extracted and sealed on paper (recommended, L10).
 
-- Un challenge (stocké en clair sur la clé C / papier) + le secret Yubikey ⇒
-  clé de déchiffrement, **jamais stockée** sur un support lisible.
-- Perte de la Yubikey = coffre perdu, sauf si la clé a aussi été extraite et
-  scellée papier (recommandé, cf. L9).
+#### D6 — Fossil extractor (layer 3, P1) — the survival guarantee
 
-#### D6 — Kit Windows (P1)
+A single-file, read-only extractor: parse the pinned container format,
+decrypt (SecretBox), decompress (zstd), write files. Nothing else.
 
-`python-embed` zippé sur la clé + `run.bat` / `run.ps1` qui lancent
-`pycoffer.pyz` sans installation ni variable d'environnement.
+Non-negotiable disciplines:
 
-#### D7 — Notice offline + checksums papier (P1)
+1. **Vendored audited crypto only**: TweetNaCl (public domain, single file)
+   + zstd decompress-only sources. No other dependency, no hand-rolled crypto.
+2. **Conservative C**: C99, standard libc only, no inline asm, no build system
+   — `cc *.c -o extractor` (also verified with clang, tcc and msvc **today**;
+   that multi-compiler pass is what proves a 2075 compiler will accept it).
+3. **Golden vectors**: pycoffer generates reference coffers in CI; the
+   extractor must decode them. The contract is not "code matches code", it is
+   "the extractor decodes the vectors".
+4. **Fuzzing once**: run AFL/libFuzzer against the extractor with corrupted
+   coffers until clean — this answers the memory-safety objection instead of
+   switching language.
+5. **Self-test before trust**: first action of any freshly built extractor is
+   `extractor --selftest vectors.bin`. Vectors pass → trust it; fail → don't.
+6. **Source is the artifact**: static binaries (musl Linux, Windows, macOS)
+   are convenience; `FORMAT.md` in plain text plus printable source is the
+   guarantee (optionally archived on paper).
 
-Génération automatique de `NOTICE.pdf` (contenu : Partie 4) et d'une fiche
-papier avec les sha256 de `pycoffer.pyz` et `pycoffer_static.bin`. Imprimée,
-rangée avec la clé C.
+#### D7 — Offline notice + paper checksums (P1)
 
-#### D8 — CI reproductible (P2)
+Auto-generate `NOTICE.pdf` (content: Part 4) and a paper sheet with the
+sha256 of `pycoffer.pyz`, the runtimes and the extractor binaries. Printed,
+stored with key C.
 
-Workflow qui construit le `.pyz` à chaque release, publie l'artefact et son
-sha256. Un build reproductible permet de vérifier en 2075 que le binaire
-correspond au source.
+#### D8 — Reproducible CI (P2)
 
-#### D9 — Shamir 2-de-3 (P2)
+Workflow building the `.pyz`, the extractor and the vectors at each release,
+publishing artifacts + sha256. A reproducible build lets a 2075 auditor verify
+the binary matches the source.
 
-Découper la clé maîtresse en 3 parts papier à conserver en lieux séparés ;
-2 parts suffisent à reconstituer. Protège contre la perte ET contre la
-corruption d'une part.
+#### D9 — Shamir 2-of-3 (P2)
+
+Split the master key into 3 paper shares kept in separate places; any 2
+restore it. Protects against both loss and corruption of one share.
 
 ---
 
-## Partie 4 — Notice utilisateur
+## Part 4 — User notice
 
-> Cette partie est conçue pour être imprimée telle quelle et posée dans le
-> coffre-fort avec la clé C.
+> This part is designed to be printed as-is and stored in the safe with key C.
 
-### 4.1 Ce que contient la clé
+### 4.1 What the key contains
 
-- **Clé A (USB exFAT)** : vos coffers chiffrés + les utilitaires pour les lire
-  + une notice numérique.
-- **Clé B (fichier / Yubikey / papier, support séparé)** : les clés de
-  déchiffrement.
-- **Clé C (papier)** : cette notice + les checksums + la phrase maîtresse.
+- **Key A (exFAT USB)**: your encrypted coffers + the readers for them + a
+  digital notice.
+- **Key B (file / Yubikey / paper, separate medium)**: the decryption keys.
+- **Key C (paper)**: this notice + checksums + the master passphrase.
 
-### 4.2 Utilisation normale (écriture)
+### 4.2 Normal use (writing)
 
-1. Mettre à jour vos données : `pycoffer` (commande normale, sur votre machine).
-2. Copier les coffers mis à jour sur la clé A.
-3. Lancer le drill : `pycoffer rescue-drill /media/SURVIVAL_KEY`.
-4. Noter la date du drill sur la fiche papier (clé C).
-5. Ranger : clé A et clé B dans des lieux séparés, clé C avec chacune.
+1. Update your data with `pycoffer` as usual, on your own machine.
+2. Copy updated coffers onto key A.
+3. Run the drill: `pycoffer rescue-drill /media/SURVIVAL_KEY`.
+4. Write the drill date on the paper sheet (key C).
+5. Store: keys A and B in separate places; key C with each.
 
-### 4.3 Mode survie (lecture, après sinistre)
+### 4.3 Survival mode (reading, after disaster)
 
-1. **Trouver** : clé A + clé B + clé C. Il faut les trois idéalement.
-2. **Ne pas connecter la clé à la machine compromise.** Utiliser une machine
-   saine, si possible un live-USB sans réseau (cf. L8).
-3. Vérifier l'utilitaire avant tout (checksums de la fiche papier) :
+1. **Gather** keys A + B + C. Ideally all three.
+2. **Do not plug the key into the compromised machine.** Use a healthy
+   machine — ideally a live-USB with no network (L9).
+3. Verify the reader before anything else (checksums from the paper sheet):
    ```
-   sha256sum pycoffer.pyz        # Linux / macOS
-   certutil -hashfile pycoffer.pyz SHA256   # Windows
+   sha256sum pycoffer.pyz                     # Linux / macOS
+   certutil -hashfile pycoffer.pyz SHA256     # Windows
    ```
-4. Vérifier les coffers :
+4. Verify the coffers and the readers:
    ```
-   python3 pycoffer.pyz rescue-drill /media/SURVIVAL_KEY
+   runtime-linux/bin/python pycoffer.pyz rescue-drill /media/SURVIVAL_KEY
    ```
-   (Windows : `python-embed-win\python.exe pycoffer.pyz rescue-drill X:\SURVIVAL_KEY`)
-5. Restaurer vers un disque local sain :
+   (Windows: `runtime-win\python.exe pycoffer.pyz rescue-drill X:\SURVIVAL_KEY`)
+5. Restore to a healthy local disk:
    ```
-   python3 pycoffer.pyz extract coffers/identity.coffer ~/restaure/
+   runtime-linux/bin/python pycoffer.pyz extract coffers/identity.coffer ~/restored/
    ```
-6. Réimporter les plugins (mots de passe, navigateur) selon les besoins.
-7. **Après restauration : changer tous les mots de passe** avant de
-   reconnecter les comptes.
+6. Re-import plugins (passwords, browser) as needed.
+7. **After restoration: change every password** before reconnecting accounts.
 
-### 4.4 Maintenance
+### 4.4 Last resort — building the fossil reader (2075 scenario)
 
-| Fréquence | Action |
+When nothing else runs anymore:
+
+1. Open the `extractor/` folder. Read `FORMAT.md` and `BUILD.txt`.
+2. Compile: `cc *.c -o extractor` (any C compiler; verified against gcc,
+   clang, tcc, msvc — see `FORMAT.md`).
+3. **Trust nothing until the self-test passes:**
+   `./extractor --selftest vectors.bin`
+4. Extract: `./extractor coffers/identity.coffer ~/restored/`
+5. If no compiler exists on the machine, try the prebuilt static binaries
+   first (`extractor-linux`, `extractor-win.exe`, `extractor-macos`); if they
+   fail, the source in `extractor/` is the fallback — and the printed copy of
+   it (if archived on paper) is the last of last resorts.
+
+### 4.5 Maintenance
+
+| Frequency | Action |
 |---|---|
-| Trimestrielle | Ajouter les nouvelles données (comptes, documents) puis drill |
-| Annuelle | Rafraîchir le média : recopier la clé A sur un support neuf, re-drill |
-| Annuelle | Vérifier que le `.pyz` de la clé correspond à une release encore téléchargeable (sinon mettre à jour reader ET coffers ensemble) |
-| À chaque drill | Noter la date sur la fiche papier de la clé C |
+| Quarterly | Add new data (accounts, documents), then drill |
+| Annual | Refresh the medium: copy key A onto fresh hardware, re-drill |
+| Annual | Check the readers still match a downloadable release; if not, update reader **and** coffers together |
+| Every drill | Note the date on the key C paper sheet |
 
-### 4.5 En cas de problème
+### 4.6 Troubleshooting
 
-- **Drill en échec** : ne pas écraser la clé. Tester l'exemplaire de secours
-  (vous en avez 2–3, cf. L5). Si tous échouent : média corrompu probable,
-  remplacer immédiatement et re-synchroniser depuis les données vivantes.
-- **Checksum du `.pyz` faux** : ne pas exécuter l'utilitaire. La clé a pu être
-  altérée (L7). Utiliser un exemplaire de secours, déduire l'origine.
-- **Clé B perdue** : les données sont perdues si aucune copie papier n'existe.
-  C'est la raison du Shamir 2-de-3 (D9) — à activer en priorité.
+- **Drill failure**: do not overwrite the key. Test a spare copy (you keep
+  2–3, L6). If all fail: media corruption likely — replace immediately and
+  re-sync from live data.
+- **Reader checksum mismatch**: do not execute it. The key may have been
+  tampered with (L8). Use a spare copy and investigate.
+- **Key B lost**: data is lost unless a paper copy exists. This is why the
+  2-of-3 Shamir split (D9) is a priority.
 
 ---
 
-*Document de travail — dernière mise à jour lors de la rédaction de cette
-spécification. Les évolutions du plan se consignent dans la table des phases
-(Partie 3), les audits de sécurité dans [AUDITS.md](AUDITS.md).*
+*Working specification — last updated during the three-layer architecture
+revision (portable runtimes, fossil C extractor, Nuitka demoted, AppImage
+rejected). Phase changes go in the Part 3 table; security audits in
+[AUDITS.md](AUDITS.md).*
