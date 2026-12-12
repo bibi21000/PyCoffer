@@ -46,6 +46,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         'profiles': 'The profiles file to copy on the key (default : none).',
         'extractor': 'The directory of the layer 3 extractor sources (default : the extractor/ directory of the sources tree, see SURVIVAL_KEY.md D2).',
         'runtimes': 'A directory holding the portable runtimes (runtime-<os> dirs, built with pycoffer runtime, default : none, see SURVIVAL_KEY.md D1).',
+        'binaries': 'A directory holding the prebuilt static extractor binaries from the release (default : none, convenience only : the sources of the key remain the reference, see SURVIVAL_KEY.md D6).',
         'drill': 'Run the drill after the build (default : true).',
         'layer3': 'Run the layer 3 proof during the drill : compile the extractor of the key, selftest it and extract through it (default : true, see SURVIVAL_KEY.md D3).',
         'report': 'Write the dated drill report to this file (kept with the keys, never on the key).',
@@ -55,6 +56,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     MANIFEST = 'MANIFEST.sha256'
     NOTICE = 'NOTICE.md'
     PAPER_SUFFIX = '.paper.txt'
+    BINARIES_DIR = 'binaries'
     CHECKSUMS_HEADING = '## Checksums (sha256)'
     RESTORE_STEPS = (
         '1. Unplug the network. Boot a healthy offline machine (live-USB).',
@@ -84,14 +86,14 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     )
 
     def profile_run(self, dry=False, target=None, conf=None, coffers=None,
-            profiles=None, extractor=None, runtimes=None, drill=True,
-            layer3=True, report=None):
+            profiles=None, extractor=None, runtimes=None, binaries=None,
+            drill=True, layer3=True, report=None):
         """Build (and drill) the survival key (step of a profile)"""
         if dry is True:
             return [f'would build the survival key in {target}']
         return self.build(target, conf=conf, coffers=coffers,
             profiles=profiles, extractor=extractor, runtimes=runtimes,
-            drill=drill, layer3=layer3, report=report)
+            binaries=binaries, drill=drill, layer3=layer3, report=report)
 
     @reify
     def _imp_lib_cli(cls):
@@ -168,8 +170,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         return count
 
     def build(self, target, conf=None, coffers=None, profiles=None,
-            extractor=None, runtimes=None, drill=True, layer3=True,
-            report=None):
+            extractor=None, runtimes=None, binaries=None, drill=True,
+            layer3=True, report=None):
         """Build the survival key in ``target`` (the recipe of SURVIVAL_KEY.md D2).
 
         Copies the survival coffers of the configuration, the layer 3
@@ -180,6 +182,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
 
         :param extractor: directory of the layer 3 sources (default : the
             ``extractor/`` directory of the sources tree).
+        :param binaries: directory of the prebuilt static extractor
+            binaries (default : none, they are a convenience only).
         :returns: the list of the report lines.
         :raises SurvivalError: when the key can't be built or doesn't pass
             the drill."""
@@ -236,6 +240,9 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                     shutil.rmtree(dst)
                 shutil.copytree(os.path.join(runtimes, name), dst)
                 lines.append(f'{name}: copied (layer 2)')
+        if binaries is not None:
+            count = self._copy_binaries(binaries, target)
+            lines.append(f'{self.BINARIES_DIR}: copied ({count} file(s))')
         self._write_notice(target, described)
         lines.append(f'{self.NOTICE}: written')
         count = self._write_manifest(target)
@@ -427,7 +434,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         """The manifest entries the paper sheet pins (small and critical)"""
         ret = [cls.MANIFEST]
         for rel in sorted(listed):
-            if rel == PYZ_NAME or rel.startswith(cls.EXTRACTOR_DIR + '/') or (
+            if rel == PYZ_NAME or rel.startswith(
+                    (cls.EXTRACTOR_DIR + '/', cls.BINARIES_DIR + '/')) or (
                     rel.startswith('runtime-') and rel.endswith('/RUNTIME.txt')):
                 ret.append(rel)
         return ret
@@ -533,6 +541,23 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         except Exception as exc:  # noqa: BLE001
             errors.append(f'layer 3: extraction failed ({type(exc).__name__}: {exc})')
 
+    def _copy_binaries(self, src, target):
+        """Copy the prebuilt static binaries on the key (convenience,
+        SURVIVAL_KEY.md D6 : the sources of the key stay the reference)"""
+        if not os.path.isdir(src):
+            raise SurvivalError(f'binaries directory not found : {src}')
+        dst = os.path.join(target, self.BINARIES_DIR)
+        os.makedirs(dst, exist_ok=True)
+        count = 0
+        for fname in sorted(os.listdir(src)):
+            path = os.path.join(src, fname)
+            if os.path.isfile(path):
+                shutil.copyfile(path, os.path.join(dst, fname))
+                count += 1
+        if not count:
+            raise SurvivalError(f'no binary in {src}')
+        return count
+
     def _write_notice(self, target, described):
         now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
         out = ['# SURVIVAL KEY NOTICE', '',
@@ -568,6 +593,11 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             '      ./extractor extract coffers/<name>.coffer DEST KEY',
             '',
             '6. Follow the full procedure of SURVIVAL_KEY.md (part 4).',
+            '',
+            'Convenience : a prebuilt binary of this extractor may sit in',
+            'binaries/ (checksummed in the manifest, pinned on the paper sheet).',
+            'Verify its checksum first, then chmod +x it before running.',
+            'The sources above stay the reference.',
             ''])
         with open(os.path.join(target, self.NOTICE), 'wt', encoding='utf-8') as f:
             f.write('\n'.join(out))

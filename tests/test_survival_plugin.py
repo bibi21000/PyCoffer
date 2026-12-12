@@ -368,3 +368,41 @@ def test_paper_command(env):
         [os.path.join(env.path, 'nokey')])
     assert result.exit_code != 0
     assert 'build the key first' in result.output
+
+
+def test_build_copies_the_prebuilt_binaries(env, random_path):
+    src = os.path.join(random_path, 'release')
+    os.makedirs(src)
+    for fname in ('extractor-linux-musl', 'extractor.exe',
+            'extractor-macos', 'SHA256SUMS-linux-musl.txt'):
+        with open(os.path.join(src, fname), 'wt') as f:
+            f.write('binary ' + fname)
+    lines = Survival().build(env.target, conf=env.conf, drill=False,
+        binaries=src)
+    assert any('binaries: copied (4 file(s))' in line for line in lines)
+    for fname in ('extractor-linux-musl', 'extractor.exe', 'extractor-macos'):
+        assert os.path.isfile(os.path.join(env.target, 'binaries', fname))
+    with open(os.path.join(env.target, 'MANIFEST.sha256')) as f:
+        manifest = f.read()
+    assert 'binaries/extractor-linux-musl' in manifest
+    with open(env.target + '.paper.txt') as f:
+        assert '  binaries/extractor-linux-musl' in f.read()
+    with open(os.path.join(env.target, 'NOTICE.md')) as f:
+        assert 'binaries/' in f.read()
+    lines = Survival().build(env.target, conf=env.conf, drill=False,
+        binaries=src)
+    assert any('binaries: copied (4 file(s))' in line for line in lines)
+
+
+def test_build_with_empty_binaries_dir_raises(env, random_path):
+    src = os.path.join(random_path, 'empty')
+    os.makedirs(src)
+    with pytest.raises(SurvivalError, match='no binary in'):
+        Survival().build(env.target, conf=env.conf, drill=False,
+            binaries=src)
+
+
+def test_build_with_missing_binaries_dir_raises(env, random_path):
+    with pytest.raises(SurvivalError, match='binaries directory not found'):
+        Survival().build(env.target, conf=env.conf, drill=False,
+            binaries=os.path.join(random_path, 'nothere'))

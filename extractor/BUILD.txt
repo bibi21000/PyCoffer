@@ -27,6 +27,42 @@ compiled with their own settings:
           cl /nologo /Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
   cc    : cc *.c -o extractor
 
+Static binaries (convenience only, see SURVIVAL_KEY.md D6/D8: the sources
+above stay the reference). Built by .github/workflows/binaries.yml on the
+native runners, each artifact carries its PROVENANCE (commit, compiler,
+flags, selftest) and its sha256 - copy the checksum on the paper sheet
+(key C) before trusting a binary. The exact commands:
+
+  linux-musl : musl.cc toolchain (or apk add build-base on Alpine)
+
+    musl-gcc -std=c99 -pedantic -Wall -Wextra -Werror -O2 -c extractor.c
+    musl-gcc -O2 -c tweetnacl.c zstddeclib.c
+    musl-gcc -static -s -o extractor-linux-musl extractor.o tweetnacl.o zstddeclib.o
+    ldd extractor-linux-musl        # "statically linked"
+    ./extractor-linux-musl --selftest vectors
+
+  windows    : msvc, /MT links the CRT statically (the system DLLs of
+               Windows itself stay unavoidable)
+
+    cl /nologo /TC /W4 /WX /O2 /MT /c extractor.c
+    cl /nologo /TC /O2 /MT /c tweetnacl.c zstddeclib.c
+    cl /nologo /Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
+    .\extractor.exe --selftest vectors
+
+  macos      : universal x86_64 + arm64; macOS cannot be fully static
+               (libSystem), the binary needs only the OS
+
+    clang -std=c99 -pedantic -Wall -Wextra -Werror -O2 -arch x86_64 -arch arm64 -c extractor.c
+    clang -O2 -arch x86_64 -arch arm64 -c tweetnacl.c zstddeclib.c
+    clang -arch x86_64 -arch arm64 -o extractor-macos extractor.o tweetnacl.o zstddeclib.o
+    lipo -info extractor-macos
+    ./extractor-macos --selftest vectors
+
+The survival key may carry them (binaries/, copied by `survival build
+--binaries DIR`): the manifest checksums them and the paper sheet pins
+them. Same rule as for any reader: verify the checksum, run the
+self-test, then trust it.
+
 Fuzzing (see SURVIVAL_KEY.md, discipline 4): fuzz/extractor_fuzz.c compiles
 extractor.c unchanged and feeds three hostile-input targets (encrypted
 container, inner tar, raw PAX) to the parsing code under ASan+UBSan:

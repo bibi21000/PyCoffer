@@ -421,7 +421,16 @@ Non-negotiable disciplines:
    Vectors pass → trust it; fail → don't.
 6. **Source is the artifact**: static binaries (musl Linux, Windows, macOS)
    are convenience; `FORMAT.md` in plain text plus printable source is the
-   guarantee (optionally archived on paper).
+   guarantee (optionally archived on paper). **Implemented**:
+   `.github/workflows/binaries.yml` builds `extractor-linux-musl` (musl,
+   `-static`, verified statically linked), `extractor.exe` (msvc `/MT`,
+   static CRT) and `extractor-macos` (universal x86_64+arm64 — macOS
+   cannot be fully static, the binary needs only libSystem). Every
+   artifact ships with its PROVENANCE (commit, compiler, flags, selftest)
+   and its sha256; the exact commands are in `extractor/BUILD.txt`. The
+   key may carry them (`survival build --binaries DIR` → `binaries/`):
+   checksummed by the manifest, pinned on the paper sheet, same rule as
+   any reader — verify, selftest, then trust.
 
 #### D7 — Offline notice + paper checksums (P1) — **implemented (v1)**
 
@@ -444,13 +453,19 @@ sheet** at every run (`paper: N checksum(s) verified`) and fails when
 the sheet and the key diverge — a rebuilt manifest no longer matches a
 stale sheet. Every drill writes its date on the printed sheet.
 
-#### D8 — Reproducible CI (P2)
+#### D8 — Reproducible CI (P2) — **partly implemented**
 
 Workflow building the `.pyz`, the extractor and the vectors at each release,
 publishing artifacts + sha256. A reproducible build lets a 2075 auditor verify
 the binary matches the source. The multi-compiler part (D6, discipline 2) is
 already wired as `.github/workflows/extractor.yml`; this phase adds the
 release artifacts.
+
+Implemented already: the static extractor binaries (`.github/workflows/
+binaries.yml`, D6 discipline 6) are built on the three native runners with
+PROVENANCE + sha256. Still to do: attaching the artifacts to the GitHub
+release on tag, and making the builds reproducible byte for byte (same
+commit → same sha256).
 
 #### D9 — Shamir 2-of-3 (P2) — **implemented (v1)**
 

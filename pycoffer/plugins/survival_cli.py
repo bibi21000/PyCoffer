@@ -37,15 +37,20 @@ def cli():
     type=click.Path(file_okay=False, dir_okay=True),
     help='A directory holding the portable runtimes (runtime-<os> dirs, '
          'built with pycoffer runtime).')
+@click.option('-B', '--binaries', default=None,
+    type=click.Path(file_okay=False, dir_okay=True),
+    help='A directory holding the prebuilt static extractor binaries '
+         'from the release (convenience only).')
 @click.option('--no-drill', is_flag=True, default=False,
     help="Don't drill the key after the build.")
-def build(conf, target, coffers, profiles, extractor, runtimes, no_drill):
+def build(conf, target, coffers, profiles, extractor, runtimes, binaries,
+        no_drill):
     plg = Survival()
     try:
         lines = plg.build(target, conf=conf,
             coffers=[name.strip() for name in coffers.split(',')] if coffers else None,
             profiles=profiles, extractor=extractor, runtimes=runtimes,
-            drill=not no_drill)
+            binaries=binaries, drill=not no_drill)
     except SurvivalError as exc:
         raise click.ClickException(str(exc)) from None
     for line in lines:
