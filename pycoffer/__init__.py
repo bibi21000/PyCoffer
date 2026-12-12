@@ -816,7 +816,14 @@ class Coffer:
     @staticmethod
     def _fsync_path(path, directory=False):
         """Flush a file (or a directory) to the disk"""
-        fd = os.open(path, os.O_RDONLY | (getattr(os, 'O_DIRECTORY', 0) if directory else 0))
+        flags = os.O_RDONLY
+        if directory:
+            flags |= getattr(os, 'O_DIRECTORY', 0)
+        elif os.name == 'nt':
+            # Windows fsync needs a writable file descriptor : opening
+            # the file read-only fails with EBADF
+            flags = os.O_RDWR
+        fd = os.open(path, flags)
         try:
             os.fsync(fd)
         except OSError:  # pragma: no cover
