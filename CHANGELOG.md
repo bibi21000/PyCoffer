@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Add the `addresses` category to the chrome, opera and firefox plugins : the
+  saved addresses and identity (autofill profiles) of the browser
 - Add Fido2 (experimental)
 
 ### Changed

@@ -3,6 +3,7 @@
 Supported categories :
 - bookmarks : the JSON Bookmarks file
 - passwords : a CSV file exported from Chrome
+- addresses : the saved addresses (identity) of the 'Web Data' sqlite database
 - autofill : the 'autofill' table of the 'Web Data' sqlite database
 - history : the 'urls' table of the 'History' sqlite database
 - search : the 'keywords' table of the 'Web Data' sqlite database
@@ -34,12 +35,14 @@ class Chrome(ChromiumBrowser):
     desc = "Manage Google Chrome data in coffer"
     arcname = '.plugins/chrome'
     store_classes = (ChromeInfo, ChromeInfoPublic)
-    categories = ('bookmarks', 'passwords', 'autofill', 'history', 'search',
+    categories = ('bookmarks', 'passwords', 'addresses', 'autofill', 'history', 'search',
         'preferences', 'extensions')
     category_docs: ClassVar[dict] = {
         'bookmarks': 'The Bookmarks JSON file of the profile.',
         'passwords': 'A CSV file exported by Chrome (menu, passwords, export). '
             'Chrome encrypts them in its database : only the export can be imported.',
+        'addresses': 'The saved addresses and identity (autofill profiles of the '
+            'Web Data database, menu, addresses and more).',
         'autofill': 'Pre-filled forms entries (Web Data database).',
         'history': 'Visited urls (History database).',
         'search': 'Search engines (Web Data database).',

@@ -58,6 +58,15 @@ def chrome_profile(random_path):
         'favicon_url VARCHAR, url VARCHAR NOT NULL, safe_for_autoreplace INTEGER)')
     conn.execute("INSERT INTO keywords (short_name, keyword, favicon_url, url, safe_for_autoreplace) "
         "VALUES ('DuckDuckGo', 'duckduckgo.com', '', 'https://duckduckgo.com/?q={searchTerms}', 1)")
+    conn.execute('CREATE TABLE addresses (guid VARCHAR PRIMARY KEY, date_modified INTEGER, '
+        'use_date INTEGER, use_count INTEGER DEFAULT 0, record_type INTEGER DEFAULT 0)')
+    conn.execute('CREATE TABLE address_type_tokens (guid VARCHAR, type INTEGER, value VARCHAR)')
+    conn.execute("INSERT INTO addresses (guid, date_modified, use_date, use_count, record_type) "
+        "VALUES ('guid1', 1600000000, 1600000001, 4, 0)")
+    conn.execute("INSERT INTO address_type_tokens (guid, type, value) VALUES "
+        "('guid1', 3, 'John'), ('guid1', 5, 'Doe'), ('guid1', 9, 'john.doe@example.com'), "
+        "('guid1', 14, '+33123456789'), ('guid1', 77, '1 rue du Code'), ('guid1', 33, 'Paris'), "
+        "('guid1', 35, '75001'), ('guid1', 36, 'FR')")
     conn.commit()
     conn.close()
 
@@ -94,6 +103,7 @@ def test_plugin_chrome_lib(chrome_profile):
     with Coffer(dataf, mode='wb', container_class=TarZstdNaclFile, container_params={'secret_key': key}) as ff:
         with ff.plugin('chrome') as plg:
             assert plg.import_file('bookmarks', os.path.join(chrome_profile, 'Bookmarks')) == 2
+            assert plg.import_file('addresses', os.path.join(chrome_profile, 'Web Data')) == 1
             assert plg.import_file('autofill', os.path.join(chrome_profile, 'Web Data')) == 2
             assert plg.import_file('history', os.path.join(chrome_profile, 'History')) == 2
             assert plg.import_file('search', os.path.join(chrome_profile, 'Web Data')) == 1
@@ -108,6 +118,17 @@ def test_plugin_chrome_lib(chrome_profile):
             nested = plg.get(('bookmarks', 'Toto'))
             assert nested.data['folder'] == 'Bookmarks bar/Search'
             assert plg.get(('autofill', 'email')).data['value'] == 'user1@example.com'
+            addr = plg.get(('addresses', 'John Doe'))
+            assert addr.data['email'] == 'john.doe@example.com'
+            assert addr.data['phone'] == '+33123456789'
+            assert addr.data['street_address'] == '1 rue du Code'
+            assert addr.data['city'] == 'Paris'
+            assert addr.data['zipcode'] == '75001'
+            assert addr.data['country'] == 'FR'
+            assert addr.data['guid'] == 'guid1'
+            assert addr.data['use_count'] == 4
+            assert addr.data['date_modified'].year == 2020
+            assert addr.data['date_last_used'].year == 2020
             assert plg.get(('history', 'https://www.example.com/')).data['visit_count'] == 4
             assert plg.get(('search', 'DuckDuckGo')).data['keyword'] == 'duckduckgo.com'
             assert plg.get(('extensions', 'uBlock Origin')).data['id'] == \
@@ -118,7 +139,7 @@ def test_plugin_chrome_lib(chrome_profile):
 
     with Coffer(dataf, mode='rb', container_class=TarZstdNaclFile, container_params={'secret_key': key}) as ff:
         with ff.plugin('chrome') as plg:
-            assert len(plg.getmembers()) == 13
+            assert len(plg.getmembers()) == 14
             assert plg.get(('passwords', 'tata.com')).data['password'] == '123456'
             public = plg.get(('passwords', 'tata.com')).to_public()
             assert 'password' not in public.data
@@ -146,6 +167,68 @@ def test_plugin_chrome_replace_and_delete(chrome_profile):
             assert len(plg.getmembers(category='autofill')) == 0
 
 
+def test_plugin_chrome_addresses_layouts(chrome_profile, random_path):
+    """The two other layouts of the Chromium addresses (legacy and 113-133)"""
+    key = utils.random(SecretBox.KEY_SIZE)
+    dataf = os.path.join(random_path, 'test_chrome_layouts.stzf')
+
+    legacy = os.path.join(random_path, 'legacy-webdata')
+    conn = sqlite3.connect(legacy)
+    conn.execute('CREATE TABLE autofill_profiles (guid VARCHAR PRIMARY KEY, company_name VARCHAR, '
+        'street_address VARCHAR, dependent_locality VARCHAR, city VARCHAR, state VARCHAR, '
+        'zipcode VARCHAR, sorting_code VARCHAR, country_code VARCHAR, date_modified INTEGER, '
+        'use_date INTEGER, use_count INTEGER DEFAULT 0)')
+    conn.execute('CREATE TABLE autofill_profile_names (guid VARCHAR, first_name VARCHAR, '
+        'middle_name VARCHAR, last_name VARCHAR, full_name VARCHAR)')
+    conn.execute('CREATE TABLE autofill_profile_emails (guid VARCHAR, email VARCHAR)')
+    conn.execute('CREATE TABLE autofill_profile_phones (guid VARCHAR, number VARCHAR)')
+    conn.execute("INSERT INTO autofill_profiles (guid, company_name, street_address, city, zipcode, "
+        "country_code, date_modified, use_count) VALUES "
+        "('guid2', 'Example SARL', '2 avenue du Test', 'Lyon', '69001', 'FR', 1600000002, 2)")
+    conn.execute("INSERT INTO autofill_profile_names (guid, first_name, last_name, full_name) "
+        "VALUES ('guid2', 'Jeanne', 'Dame', 'Jeanne Dame')")
+    conn.execute("INSERT INTO autofill_profile_emails (guid, email) "
+        "VALUES ('guid2', 'jeanne.dame@example.com')")
+    conn.execute("INSERT INTO autofill_profile_phones (guid, number) "
+        "VALUES ('guid2', '+33412345678')")
+    conn.commit()
+    conn.close()
+
+    local = os.path.join(random_path, 'local-webdata')
+    conn = sqlite3.connect(local)
+    conn.execute('CREATE TABLE local_addresses (guid VARCHAR PRIMARY KEY, date_modified INTEGER, '
+        'use_date INTEGER, use_count INTEGER DEFAULT 0)')
+    conn.execute('CREATE TABLE local_addresses_type_tokens (guid VARCHAR, type INTEGER, value VARCHAR)')
+    conn.execute("INSERT INTO local_addresses (guid, date_modified, use_date, use_count) "
+        "VALUES ('guid3', 1600000003, 0, 1)")
+    conn.execute("INSERT INTO local_addresses_type_tokens (guid, type, value) VALUES "
+        "('guid3', 7, 'Jean Dupont'), ('guid3', 9, 'jean.dupont@example.com'), "
+        "('guid3', 77, '3 boulevard du Code')")
+    conn.commit()
+    conn.close()
+
+    with Coffer(dataf, mode='wb', container_class=TarZstdNaclFile, container_params={'secret_key': key}) as ff:
+        with ff.plugin('chrome') as plg:
+            assert plg.import_file('addresses', legacy) == 1
+            assert plg.import_file('addresses', local) == 1
+            legacy_addr = plg.get(('addresses', 'Jeanne Dame'))
+            assert legacy_addr.data['full_name'] == 'Jeanne Dame'
+            assert legacy_addr.data['organization'] == 'Example SARL'
+            assert legacy_addr.data['email'] == 'jeanne.dame@example.com'
+            assert legacy_addr.data['phone'] == '+33412345678'
+            assert legacy_addr.data['city'] == 'Lyon'
+            assert legacy_addr.data['use_count'] == 2
+            local_addr = plg.get(('addresses', 'Jean Dupont'))
+            assert local_addr.data['email'] == 'jean.dupont@example.com'
+            assert local_addr.data['street_address'] == '3 boulevard du Code'
+            assert 'date_last_used' not in local_addr.data
+            assert local_addr.data['date_modified'].year == 2020
+
+    with Coffer(dataf, mode='rb', container_class=TarZstdNaclFile, container_params={'secret_key': key}) as ff:
+        with ff.plugin('chrome') as plg:
+            assert len(plg.getmembers(category='addresses')) == 2
+
+
 def test_plugin_chrome_errors(chrome_profile):
     key = utils.random(SecretBox.KEY_SIZE)
     dataf = os.path.join(os.path.dirname(chrome_profile), 'test_chrome3.stzf')
@@ -166,6 +249,7 @@ def test_plugin_chrome_discover(chrome_profile):
     found = plg.discover(chrome_profile)
     assert found['bookmarks'] == os.path.join(chrome_profile, 'Bookmarks')
     assert found['autofill'] == found['search']
+    assert found['addresses'] == found['search']
     assert found['history'].endswith('History')
     assert found['preferences'].endswith('Preferences')
     assert found['extensions'].endswith('Extensions')

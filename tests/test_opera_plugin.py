@@ -50,6 +50,14 @@ def opera_profile(random_path):
         'favicon_url VARCHAR, url VARCHAR NOT NULL, safe_for_autoreplace INTEGER)')
     conn.execute("INSERT INTO keywords (short_name, keyword, favicon_url, url, safe_for_autoreplace) "
         "VALUES ('DuckDuckGo', 'duckduckgo.com', '', 'https://duckduckgo.com/?q={searchTerms}', 1)")
+    conn.execute('CREATE TABLE addresses (guid VARCHAR PRIMARY KEY, date_modified INTEGER, '
+        'use_date INTEGER, use_count INTEGER DEFAULT 0, record_type INTEGER DEFAULT 0)')
+    conn.execute('CREATE TABLE address_type_tokens (guid VARCHAR, type INTEGER, value VARCHAR)')
+    conn.execute("INSERT INTO addresses (guid, date_modified, use_date, use_count, record_type) "
+        "VALUES ('guid1', 1600000000, 1600000001, 2, 0)")
+    conn.execute("INSERT INTO address_type_tokens (guid, type, value) VALUES "
+        "('guid1', 3, 'John'), ('guid1', 5, 'Doe'), ('guid1', 9, 'john.doe@example.com'), "
+        "('guid1', 77, '1 rue du Code')")
     conn.commit()
     conn.close()
 
@@ -78,6 +86,7 @@ def test_opera_lib(opera_profile):
     with Coffer(dataf, mode='wb', container_class=TarZstdNaclFile, container_params={'secret_key': key}) as ff:
         with ff.plugin('opera') as plg:
             assert plg.import_file('bookmarks', os.path.join(opera_profile, 'Bookmarks')) == 1
+            assert plg.import_file('addresses', os.path.join(opera_profile, 'Web Data')) == 1
             assert plg.import_file('autofill', os.path.join(opera_profile, 'Web Data')) == 1
             assert plg.import_file('history', os.path.join(opera_profile, 'History')) == 1
             assert plg.import_file('search', os.path.join(opera_profile, 'Web Data')) == 1
@@ -88,7 +97,8 @@ def test_opera_lib(opera_profile):
 
     with Coffer(dataf, mode='rb', container_class=TarZstdNaclFile, container_params={'secret_key': key}) as ff:
         with ff.plugin('opera') as plg:
-            assert len(plg.getmembers()) == 6
+            assert len(plg.getmembers()) == 7
+            assert plg.get(('addresses', 'John Doe')).data['street_address'] == '1 rue du Code'
             assert plg.get(('autofill', 'email')).data['value'] == 'user1@example.com'
 
 
@@ -97,6 +107,7 @@ def test_opera_discover(opera_profile):
     found = plg.discover(opera_profile)
     assert found['bookmarks'] == os.path.join(opera_profile, 'Bookmarks')
     assert found['autofill'] == found['search']
+    assert found['addresses'] == found['search']
     assert found['preferences'].endswith('Preferences')
     assert found['extensions'].endswith('Extensions')
     assert found['passwords'] is None
