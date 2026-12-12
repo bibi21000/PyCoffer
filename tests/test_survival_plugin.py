@@ -41,6 +41,32 @@ def env(random_path):
     return e
 
 
+def test_survival_coffers_pin_the_cipher_suite(random_path):
+    """Whatever the installed naclfile writes (its suite evolves), survival
+    coffers keep the exact framing the extractor decodes (suite 0,
+    format 1). Regression of the 'unknown cipher suite' CI failure."""
+    import cofferfile
+
+    from pycoffer.coffers.survival import (
+        SURVIVAL_CHUNK_FORMAT,
+        SURVIVAL_SUITE,
+        SurvivalCryptor,
+    )
+    assert SurvivalCryptor.SUITE_VERSION == SURVIVAL_SUITE == 0
+    confdict = Config.generate('surv', type='survival',
+        location=os.path.join(random_path, 'surv.coffer'))
+    conffile = os.path.join(random_path, 'test.conf')
+    with open(conffile, 'wt') as f:
+        yaml.safe_dump(confdict, f)
+    os.chmod(conffile, 0o600)
+    with main_lib.open_coffer(conffile, 'surv', 'wb') as ff:
+        ff.write(b'survival bytes', 'surv.data')
+    _, formats, suites = cofferfile.read_format_info(
+        confdict['surv']['location'])
+    assert formats == (SURVIVAL_CHUNK_FORMAT,)
+    assert suites == (SURVIVAL_SUITE,)
+
+
 def test_build_creates_the_layout(env):
     lines = Survival().build(env.target, conf=env.conf, drill=False, allow_fs=True)
     assert any('coffer surv: copied' in line for line in lines)
