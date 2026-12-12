@@ -306,7 +306,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                 raise SurvivalError(
                     f'{self.BINARIES_DIR}: the freshly built {name} failed '
                     f'its self-test ({detail[:200]}) : not shipped')
-            shutil.copyfile(out, os.path.join(dst, name))
+            shutil.copy2(out, os.path.join(dst, name))
+            os.chmod(os.path.join(dst, name), 0o755)
         lines.append(f'{self.BINARIES_DIR}: built {name} (selftest ok, {cc})')
 
     def _copy_files(self, files, target):
@@ -797,22 +798,51 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                 f.write('\n## Errors\n\n')
                 f.writelines(f'- {err}\n' for err in errors)
 
+    def _prebuilt_binary(self, target):
+        """A ready-to-run extractor of the key for this platform (the
+        ``binaries/`` directory, see :meth:`_build_binaries` and
+        ``_copy_binaries``), or ``None``."""
+        import platform
+        system = platform.system().lower() or 'unknown'
+        machine = platform.machine().lower() or 'unknown'
+        name = f'extractor-{system}-{machine}'
+        if system == 'windows':
+            name += '.exe'
+        path = os.path.join(target, self.BINARIES_DIR, name)
+        return path if os.path.isfile(path) else None
+
     def _drill_layer3(self, target, errors, lines):
-        """Compile the extractor of the key and prove it (never writes on the key)"""
+        """Compile the extractor of the key and prove it (never writes on the key).
+
+        Without a C compiler, the drill uses a prebuilt binary of the key
+        (``binaries/``, still proven : self-test and extraction) ; with
+        neither, the layer 3 proof is skipped with a loud line (the rest of
+        the drill keeps running, on this machine the key simply can't be
+        compiled).
+        """
         src = os.path.join(target, self.EXTRACTOR_DIR)
         if not os.path.isfile(os.path.join(src, 'extractor.c')):
             errors.append(f'layer 3: extractor sources missing in {self.EXTRACTOR_DIR}/')
             return
         cc = shutil.which('cc') or shutil.which('gcc') or shutil.which('clang')
         if cc is None:
-            errors.append('layer 3: no C compiler found (cc, gcc or clang)')
+            binary = self._prebuilt_binary(target)
+            if binary is None:
+                lines.append('layer 3: skipped (no C compiler and no prebuilt '
+                    'binary of the key for this platform)')
+                return
+            lines.append('layer 3: using the prebuilt '
+                f'{os.path.relpath(binary, target)} (no C compiler found)')
+            self._drill_layer3_selftest(binary, src, errors, lines)
+            if not errors:
+                self._drill_layer3_extract(binary, errors, lines)
             return
-        binary = 'extractor' if os.name != 'nt' else 'extractor.exe'
         with tempfile.TemporaryDirectory(prefix='survival-layer3-') as tmp:
-            out = os.path.join(tmp, binary)
+            binary = os.path.join(tmp,
+                'extractor' if os.name != 'nt' else 'extractor.exe')
             sources = sorted(glob.glob(os.path.join(src, '*.c')))
             try:
-                proc = subprocess.run([cc, '-O2', '-o', out] + sources,
+                proc = subprocess.run([cc, '-O2', '-o', binary] + sources,
                     capture_output=True, text=True, timeout=600, check=False)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 errors.append(f'layer 3: compile failed ({type(exc).__name__}: {exc})')
@@ -822,22 +852,27 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                 errors.append(f'layer 3: compile failed ({detail[:200]})')
                 return
             lines.append('layer 3: compiled (cc extractor/*.c)')
-            try:
-                proc = subprocess.run([out, '--selftest',
-                    os.path.join(src, 'vectors')],
-                    capture_output=True, text=True, timeout=300, check=False)
-            except (OSError, subprocess.TimeoutExpired) as exc:
-                errors.append(f'layer 3: selftest failed ({type(exc).__name__}: {exc})')
-                return
-            if proc.returncode != 0:
-                detail = (proc.stderr.strip().splitlines() or ['unknown error'])[-1]
-                errors.append(f'layer 3: selftest failed ({detail[:200]})')
-                return
-            lines.append('layer 3: selftest ok')
-            self._drill_layer3_extract(out, errors, lines)
+            self._drill_layer3_selftest(binary, src, errors, lines)
+            if not errors:
+                self._drill_layer3_extract(binary, errors, lines)
+
+    def _drill_layer3_selftest(self, binary, src, errors, lines):
+        """Run the self-test of ``binary`` on the vectors of the key"""
+        try:
+            proc = subprocess.run([binary, '--selftest',
+                os.path.join(src, 'vectors')],
+                capture_output=True, text=True, timeout=300, check=False)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            errors.append(f'layer 3: selftest failed ({type(exc).__name__}: {exc})')
+            return
+        if proc.returncode != 0:
+            detail = (proc.stderr.strip().splitlines() or ['unknown error'])[-1]
+            errors.append(f'layer 3: selftest failed ({detail[:200]})')
+            return
+        lines.append('layer 3: selftest ok')
 
     def _drill_layer3_extract(self, binary, errors, lines):
-        """Extract a temporary coffer through the freshly compiled extractor"""
+        """Extract a temporary coffer through the extractor"""
         from nacl import utils
         from nacl.secret import SecretBox
 
@@ -876,7 +911,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         for fname in sorted(os.listdir(src)):
             path = os.path.join(src, fname)
             if os.path.isfile(path):
-                shutil.copyfile(path, os.path.join(dst, fname))
+                shutil.copy2(path, os.path.join(dst, fname))
+                os.chmod(os.path.join(dst, fname), 0o755)
                 count += 1
         if not count:
             raise SurvivalError(f'no binary in {src}')

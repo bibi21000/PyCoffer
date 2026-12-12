@@ -1,7 +1,9 @@
 """Tests for the survival plugin (see SURVIVAL_KEY.md, D10)
 
 """
+import glob
 import os
+import subprocess
 
 import pytest
 import yaml
@@ -220,6 +222,7 @@ def test_drill_detects_missing_file(env):
 
 
 def test_drill_runs_the_layer3_proof(env):
+    _require_c_compiler()
     Survival().build(env.target, conf=env.conf, drill=False, allow_fs=True)
     lines = Survival().drill(env.target, conf=env.conf)
     assert any('layer 3: compiled' in line for line in lines)
@@ -233,7 +236,45 @@ def test_drill_without_layer3(env):
     assert not any('layer 3' in line for line in lines)
 
 
+def test_drill_without_compiler_skips_layer3(env, mocker):
+    Survival().build(env.target, conf=env.conf, drill=False, allow_fs=True)
+    mocker.patch('shutil.which', return_value=None)
+    lines = Survival().drill(env.target, conf=env.conf)
+    assert any('layer 3: skipped' in line for line in lines)
+
+
+def test_drill_without_compiler_uses_the_prebuilt_binary(env, random_path, mocker):
+    import platform
+    import shutil as real_shutil
+    _require_c_compiler()
+    cc = real_shutil.which('cc') or real_shutil.which('gcc') \
+        or real_shutil.which('clang')
+    system = platform.system().lower()
+    machine = platform.machine().lower()
+    name = f'extractor-{system}-{machine}' + ('.exe' if system == 'windows' else '')
+    staging = os.path.join(random_path, 'staging-binaries')
+    os.makedirs(staging)
+    sources = sorted(glob.glob(os.path.join('extractor', '*.c')))
+    subprocess.run([cc, '-O2', '-o', os.path.join(staging, name)] + sources,
+        check=True)
+    Survival().build(env.target, conf=env.conf, drill=False, allow_fs=True,
+        binaries=staging)
+    mocker.patch('shutil.which', return_value=None)
+    lines = Survival().drill(env.target, conf=env.conf)
+    assert any('layer 3: using the prebuilt' in line for line in lines)
+    assert any('layer 3: selftest ok' in line for line in lines)
+    assert any('layer 3: extraction round trip ok' in line for line in lines)
+
+
+def _require_c_compiler():
+    import shutil
+    if shutil.which('cc') is None and shutil.which('gcc') is None \
+            and shutil.which('clang') is None:
+        pytest.skip('a C compiler is needed for this test')
+
+
 def test_drill_report(env, random_path):
+    _require_c_compiler()
     Survival().build(env.target, conf=env.conf, drill=False, allow_fs=True)
     report = os.path.join(random_path, 'reports', 'drill.txt')
     lines = Survival().drill(env.target, conf=env.conf, report=report)
@@ -257,6 +298,7 @@ def test_drill_report_on_failure(env, random_path):
 
 
 def test_drill_layer3_detects_vectors_tampering(env):
+    _require_c_compiler()
     Survival().build(env.target, conf=env.conf, drill=False, allow_fs=True)
     answer = os.path.join(env.target, 'extractor', 'vectors', 'v1', 'ANSWER.txt')
     with open(answer, 'a') as f:
@@ -278,7 +320,7 @@ def test_profile_step(env):
     ]}})
     prof = plib.get_profile('survival-key', env.profiles)
     results = plib.run_profile(lambda mode: main_lib.open_coffer(env.conf, 'surv', mode), prof)
-    assert all(r.ok for r in results)
+    assert all(r.ok for r in results), [r.error for r in results if not r.ok]
     assert os.path.isfile(os.path.join(env.target, 'MANIFEST.sha256'))
 
 
@@ -289,7 +331,7 @@ def test_profile_step_in_read_only_mode(env):
     prof = plib.get_profile('survival-key', env.profiles)
     results = plib.run_profile(lambda mode: main_lib.open_coffer(env.conf, 'surv', mode),
         prof, read_only=True)
-    assert all(r.ok for r in results)
+    assert all(r.ok for r in results), [r.error for r in results if not r.ok]
     assert os.path.isfile(os.path.join(env.target, 'MANIFEST.sha256'))
 
 
