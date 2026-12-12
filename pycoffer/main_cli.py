@@ -19,6 +19,31 @@ def cli():
     pass
 
 
+@cli.command(help='Print the format contract of this reader (see SURVIVAL_KEY.md D4). '
+    "With a COFFER argument, fingerprint it (without the key) and tell if "
+    'this reader accepts it.')
+@click.option('--contract', is_flag=True, default=False,
+    help='Print the full format contract (a one-line summary otherwise).')
+@click.argument('coffer', required=False,
+    type=click.Path(exists=True, dir_okay=False))
+def version(contract, coffer):
+    from .contract import contract_line, contract_text, file_contract
+    if coffer is None and not contract:
+        click.echo(contract_line())
+        return
+    click.echo(contract_text())
+    if coffer is not None:
+        try:
+            lines, readable = file_contract(coffer)
+        except (ValueError, OSError) as exc:
+            raise click.ClickException(f'cannot fingerprint {coffer} : '
+                f'{type(exc).__name__}: {exc}') from None
+        for line in lines:
+            click.echo(line)
+        if not readable:
+            raise click.exceptions.Exit(1)
+
+
 @cli.command(help='Generate configuration for a new coffer. The configuration holds the keys: '
     'use --output to write it in a private (600) file instead of printing it.')
 @click.option('-f', "--coffer",

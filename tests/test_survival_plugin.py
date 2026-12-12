@@ -406,3 +406,24 @@ def test_build_with_missing_binaries_dir_raises(env, random_path):
     with pytest.raises(SurvivalError, match='binaries directory not found'):
         Survival().build(env.target, conf=env.conf, drill=False,
             binaries=os.path.join(random_path, 'nothere'))
+
+
+def test_paper_sheet_pins_the_reader_contract(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    with open(env.target + '.paper.txt') as f:
+        content = f.read()
+    assert '## Reader contract' in content
+    assert 'container format : 1' in content
+    assert '<B16sQB' in content
+    assert 'KDF profile 3 pinned, legacy refused' in content
+    assert 'Compare it with pycoffer version --contract' in content
+
+
+def test_drill_reports_the_contract(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    report = os.path.join(env.path, 'reports', 'drill.txt')
+    lines = Survival().drill(env.target, conf=env.conf, report=report)
+    assert any(line.startswith('contract: pycoffer reader ')
+        and 'container format 1' in line for line in lines)
+    with open(report) as f:
+        assert 'contract: pycoffer reader' in f.read()

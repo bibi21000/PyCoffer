@@ -57,6 +57,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     NOTICE = 'NOTICE.md'
     PAPER_SUFFIX = '.paper.txt'
     BINARIES_DIR = 'binaries'
+    CONTRACT_HEADING = '## Reader contract'
     CHECKSUMS_HEADING = '## Checksums (sha256)'
     RESTORE_STEPS = (
         '1. Unplug the network. Boot a healthy offline machine (live-USB).',
@@ -281,6 +282,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             raise SurvivalError(f'no {self.MANIFEST} in {target} : build the key first')
         errors = []
         lines = []
+        from pycoffer.contract import contract_line
+        lines.append(f'contract: {contract_line()}')
         listed = self._read_manifest(target)
         checked = 0
         for rel, digest in sorted(listed.items()):
@@ -397,6 +400,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                     for name, coff in self.survival_coffers(conf)}
             except SurvivalError:
                 kdfs = {}
+        from pycoffer.contract import contract_text
         out = os.path.abspath(out)
         os.makedirs(os.path.dirname(out), exist_ok=True)
         now = datetime.datetime.now(datetime.timezone.utc)
@@ -414,7 +418,11 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             kdf = kdfs.get(name[:-len('.coffer')])
             lines.append(f'- {rel} : {size} bytes'
                 + (f' (KDF profile pinned : {kdf})' if kdf is not None else ''))
-        lines.extend(['',
+        lines.extend(['', self.CONTRACT_HEADING, '',
+            'Compare it with pycoffer version --contract before trusting a',
+            'reader (fingerprint a coffer without the key: pycoffer version',
+            '--contract coffers/<name>.coffer) :', '',
+            contract_text(), '',
             'Verify BEFORE running anything (sha256sum -c on the section',
             'below, from the key directory) :', '',
             self.CHECKSUMS_HEADING, ''])
@@ -571,7 +579,9 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             'The decryption keys are NOT on this key : they live on another medium.',
             'Print the paper sheet generated next to this key',
             f'(<key>{self.PAPER_SUFFIX}) and keep it with the keys (key C) :',
-            'it holds the checksums and the pinned KDF profiles.',
+            'it holds the checksums, the reader contract and the pinned KDF',
+            'profiles. Compare pycoffer version --contract with it before',
+            'trusting any reader.',
             '',
             '## Restore',
             '',

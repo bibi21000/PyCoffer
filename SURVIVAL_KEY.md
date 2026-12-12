@@ -312,13 +312,26 @@ skipped automatically when the checksums already failed, and can be
 skipped with `--no-layer3` (or a machine without a C compiler, which is
 then reported as a failure).
 
-#### D4 — Format/version contract + rescue profile (P1)
+#### D4 — Format/version contract + rescue profile (P1) — **partly implemented**
 
-- `pycoffer version --contract`: exact reader version + container-format
-  fingerprint (generalizes the existing `pycoffer_static.bin.infos`).
-- **Format migration tooling** (`pycoffer migrate`): read old → write new →
+- **`pycoffer version --contract`** — **implemented** (`pycoffer/contract.py`):
+  the identity card of the installed reader, introspected from the
+  installed code (never from a doc copy): reader version, container format
+  version, exact chunk/meta header layouts (`<B16sQB` 26 bytes, `<8I` 32
+  bytes), framing stack, cryptor, the KDF profiles of the installed
+  naclfile and the survival pin. `--contract COFFER` additionally
+  **fingerprints a coffer without the key** (`cofferfile.read_format_info`
+  reads only the chunk headers): which formats and cipher suites the file
+  uses, and whether this reader accepts it (exit 1 otherwise). The paper
+  sheet (key C) pins the contract of the reader that built the key, and
+  every drill report starts with the contract line: compare before
+  trusting a reader (L5).
+- **Format migration tooling** (`pycoffer migrate`) — **to do**: read old →
+  write new →
   verify, never in place; reader supports current version and N-1 (see 1.5).
   Requires the format version in the coffer header (CofferFile prerequisite).
+  Note: `cofferfile.read_format_info` already tells the formats of a file
+  without the key — the discovery half of the tooling exists.
 - **Rescue profile**: survival coffers use a single, simplest-to-reimplement
   cryptor (SecretBox / XSalsa20-Poly1305). Documented rule: only a reader
   exactly compatible with the coffers present goes on the key.
