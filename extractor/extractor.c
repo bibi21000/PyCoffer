@@ -1,9 +1,17 @@
 #define _CRT_SECURE_NO_WARNINGS
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <stdint.h>
+
+#ifndef _WIN32
+#include <sys/stat.h>
+#include <sys/types.h>
+#else
+#include <direct.h>
+#endif
 
 #include "tweetnacl.h"
 #include "zstd.h"
@@ -625,7 +633,42 @@ static int parse_pax(const unsigned char *p, size_t size,
     return 0;
 }
 
+typedef int (*member_fn)(const char *name, const unsigned char *content,
+    size_t size, void *ctx, char *err, size_t errsz);
+
+static int verify_member(const char *name, const unsigned char *content,
+    size_t size, void *ctx, char *err, size_t errsz)
+{
+    members_t *ms = (members_t *)ctx;
+    unsigned char digest[32];
+    sha256_ctx c;
+    char *copy;
+    sha256_init(&c);
+    sha256_update(&c, content, size);
+    sha256_final(&c, digest);
+    copy = dupstr(name, strlen(name));
+    if (copy == NULL) {
+        fail(err, errsz, "out of memory");
+        return 1;
+    }
+    if (members_push(ms, copy, size, digest) != 0) {
+        free(copy);
+        fail(err, errsz, "out of memory");
+        return 1;
+    }
+    return 0;
+}
+
+static int tar_walk(const buf_t *tar, member_fn fn, void *ctx,
+    char *err, size_t errsz);
+
 static int parse_tar(const buf_t *tar, members_t *ms, char *err, size_t errsz)
+{
+    return tar_walk(tar, verify_member, ms, err, errsz);
+}
+
+static int tar_walk(const buf_t *tar, member_fn fn, void *ctx,
+    char *err, size_t errsz)
 {
     size_t off = 0;
     char *pending_name = NULL;
@@ -693,11 +736,9 @@ static int parse_tar(const buf_t *tar, members_t *ms, char *err, size_t errsz)
         } else if (h[156] == '0' || h[156] == '\0') {
             const unsigned char *content = tar->data + off + BLOCK_SIZE;
             char *final_name;
-            unsigned char digest[32];
-            sha256_ctx c;
             buf_t packed = { NULL, 0, 0 };
             buf_t member = { NULL, 0, 0 };
-            size_t packed_size;
+            int rc;
             if (pending_name != NULL) {
                 final_name = pending_name;
                 pending_name = NULL;
@@ -722,14 +763,10 @@ static int parse_tar(const buf_t *tar, members_t *ms, char *err, size_t errsz)
                 buf_free(&member);
                 return 1;
             }
-            sha256_init(&c);
-            sha256_update(&c, member.data, member.size);
-            sha256_final(&c, digest);
-            packed_size = member.size;
+            rc = fn(final_name, member.data, member.size, ctx, err, errsz);
             buf_free(&member);
-            if (members_push(ms, final_name, packed_size, digest) != 0) {
-                free(final_name);
-                fail(err, errsz, "out of memory");
+            free(final_name);
+            if (rc != 0) {
                 return 1;
             }
         } else if (h[156] == '5') {
@@ -1025,6 +1062,164 @@ out:
     return rc;
 }
 
+
+/* ------------------------------------------------------------------ */
+/* extract COFFER DEST KEY : write the members back to the disk       */
+/* ------------------------------------------------------------------ */
+
+typedef struct {
+    const char *dest;
+    size_t count;
+} extract_ctx;
+
+static int make_parents(char *path)
+{
+    size_t i;
+    for (i = 1; path[i] != '\0'; i++) {
+        int rc;
+        char save;
+        if (path[i] != '/' && path[i] != '\\') {
+            continue;
+        }
+        save = path[i];
+        path[i] = '\0';
+#ifdef _WIN32
+        rc = _mkdir(path);
+#else
+        rc = mkdir(path, 0777);
+#endif
+        path[i] = save;
+        if (rc != 0 && errno != EEXIST) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+static int write_member(const char *name, const unsigned char *content,
+    size_t size, void *ctx, char *err, size_t errsz)
+{
+    extract_ctx *ex = (extract_ctx *)ctx;
+    char path[2048];
+    unsigned char digest[32];
+    char hex[65];
+    sha256_ctx c;
+    size_t n = strlen(ex->dest);
+    FILE *ff;
+    if (n == 0 || n + 1 + strlen(name) + 1 > sizeof(path)) {
+        fail(err, errsz, "destination path too long");
+        return 1;
+    }
+    memcpy(path, ex->dest, n);
+    if (ex->dest[n - 1] != '/' && ex->dest[n - 1] != '\\') {
+        path[n++] = '/';
+    }
+    memcpy(path + n, name, strlen(name) + 1);
+    if (make_parents(path) != 0) {
+        fail(err, errsz, "cannot create the destination directories");
+        return 1;
+    }
+    ff = fopen(path, "rb");
+    if (ff != NULL) {
+        fclose(ff);
+        fail(err, errsz, "refusing to overwrite an existing file");
+        return 1;
+    }
+    ff = fopen(path, "wb");
+    if (ff == NULL) {
+        fail(err, errsz, "cannot write the file");
+        return 1;
+    }
+    if (size > 0 && fwrite(content, 1, size, ff) != size) {
+        fclose(ff);
+        remove(path);
+        fail(err, errsz, "short write");
+        return 1;
+    }
+    if (fclose(ff) != 0) {
+        remove(path);
+        fail(err, errsz, "close error");
+        return 1;
+    }
+    sha256_init(&c);
+    sha256_update(&c, content, size);
+    sha256_final(&c, digest);
+    sha256_hex(digest, hex);
+    printf("extracted %s (%llu bytes) sha256 %s\n", name,
+        (unsigned long long)size, hex);
+    ex->count++;
+    return 0;
+}
+
+static int parse_key_arg(const char *arg, unsigned char key[32],
+    char *err, size_t errsz)
+{
+    if (arg[0] == '@') {
+        FILE *ff = fopen(arg + 1, "rb");
+        char line[256];
+        if (ff == NULL || fgets(line, sizeof(line), ff) == NULL) {
+            if (ff != NULL) {
+                fclose(ff);
+            }
+            fail(err, errsz, "cannot read the key file");
+            return 1;
+        }
+        fclose(ff);
+        trim(line);
+        if (strlen(line) != 64 || parse_hex(line, key, 32) != 0) {
+            fail(err, errsz, "invalid key in the key file");
+            return 1;
+        }
+        return 0;
+    }
+    if (strlen(arg) != 64 || parse_hex(arg, key, 32) != 0) {
+        fail(err, errsz, "invalid key (expected 64 hex chars or @keyfile)");
+        return 1;
+    }
+    return 0;
+}
+
+static int extract_command(const char *coffer, const char *dest,
+    const char *keyarg)
+{
+    unsigned char key[32];
+    char err[256];
+    buf_t file = { NULL, 0, 0 };
+    buf_t frame = { NULL, 0, 0 };
+    buf_t tar = { NULL, 0, 0 };
+    extract_ctx ex;
+    int rc = 1;
+    err[0] = '\0';
+    if (parse_key_arg(keyarg, key, err, sizeof(err)) != 0 ||
+            read_file(coffer, &file, err, sizeof(err)) != 0 ||
+            decode_chunks(&file, key, &frame, err, sizeof(err)) != 0 ||
+            decompress_frame(&frame, &tar, MAX_TAR_SIZE, err,
+                sizeof(err)) != 0) {
+        goto out;
+    }
+    if (tar.size == 0) {
+        fail(err, sizeof(err), "empty zstd frame");
+        goto out;
+    }
+    ex.dest = dest;
+    ex.count = 0;
+    if (tar_walk(&tar, write_member, &ex, err, sizeof(err)) != 0) {
+        goto out;
+    }
+    printf("extracted %llu member(s) in %s\n",
+        (unsigned long long)ex.count, dest);
+    rc = 0;
+out:
+    free(file.data);
+    free(frame.data);
+    free(tar.data);
+    if (rc != 0) {
+        fprintf(stderr, "extract failed: %s\n",
+            err[0] != '\0' ? err : "unknown error");
+    }
+    return rc;
+}
+
 /* ------------------------------------------------------------------ */
 /* Self-test                                                          */
 /* ------------------------------------------------------------------ */
@@ -1311,6 +1506,8 @@ static int selftest(const char *vectors_dir)
 static void usage(FILE *out)
 {
     fprintf(out, "usage: extractor --selftest [vectors-dir] | --version\n");
+    fprintf(out, "       extractor extract COFFER DEST KEY"
+        "  (KEY = 64 hex chars, or @keyfile)\n");
 }
 
 int main(int argc, char **argv)
@@ -1328,6 +1525,13 @@ int main(int argc, char **argv)
             printf("%s %s (format %s)\n", EXTRACTOR_NAME, EXTRACTOR_VERSION,
                 FORMAT_VERSION);
             return 0;
+        }
+        if (strcmp(argv[i], "extract") == 0) {
+            if (i + 3 >= argc) {
+                usage(stderr);
+                return 2;
+            }
+            return extract_command(argv[i + 1], argv[i + 2], argv[i + 3]);
         }
         usage(stderr);
         return 2;

@@ -306,13 +306,23 @@ unless the key was also extracted and sealed on paper (recommended, L10).
 A single-file, read-only extractor: parse the pinned container format,
 decrypt (SecretBox), decompress (zstd), write files. Nothing else.
 
-**Status: the C core is implemented and proven** (`extractor/extractor.c`,
-vendored TweetNaCl 20140427 + zstd v1.5.6 decompress-only): it decodes the
-real golden vectors — `./extractor --selftest vectors` — with the full
-pipeline (chunk framing, SecretBox, two zstd layers, PAX tar, SHA-256,
-fail-closed checks), under `-Wall -Wextra -Werror -pedantic` and clean
-under ASan. Still to do: the `extract COFFER DEST` command (writing files,
-path-traversal hardened), fuzzing campaign, static binary builds.
+**Status: the C core is implemented and proven, and it extracts**
+(`extractor/extractor.c`, vendored TweetNaCl 20140427 + zstd v1.5.6
+decompress-only). Two commands:
+
+- `./extractor --selftest vectors` decodes the real golden vectors with the
+  full pipeline (chunk framing, SecretBox, two zstd layers, PAX tar, SHA-256,
+  fail-closed checks), under `-Wall -Wextra -Werror -pedantic` and clean
+  under ASan;
+- `./extractor extract COFFER DEST KEY` (KEY = 64 hex chars or `@keyfile`)
+  writes the members to DEST, refusing to overwrite, refusing path traversal
+  (`/`-absolute, `..`), unknown typeflags and wrong MACs (fail-closed).
+
+The whole loop is exercised on every push by the CircleCI `survival` job:
+build a survival backup with the plugin, compile the extractor, extract the
+backup with it and `diff -r` the restored tree against the source data —
+PyCoffer of today verified by the fossil tool of 2075. Still to do: fuzzing
+campaign, static binary builds.
 
 Non-negotiable disciplines:
 

@@ -1,7 +1,8 @@
 # CircleCI pipeline of PyCoffer.
 #
 #   lint ──┬─> test (Python 3.9 ... 3.12, in parallel) ──> build ──> (approval) ──> tag_release
-#          └─> audit (pip-audit, never blocking)               (branches, main only)
+#          ├─> audit (pip-audit, never blocking)               (branches, main only)
+#          └─> survival (build a backup, compile the C extractor, extract and verify)
 #
 #   tag v<version> ──> lint ──> test ──> build ──> check_tag_version ──> gh_release
 #
@@ -160,6 +161,59 @@ jobs:
               --flag audit \
               --token $CODECOV_TOKEN
 
+  survival:
+    description: The fossil drill - build a survival backup with the survival plugin, compile the C extractor, then extract the backup with it and verify the restored data.
+    executor: python
+    steps:
+      - checkout
+      - install:
+          extras: "cli"
+      - run:
+          name: Build the survival backup
+          command: |
+            mkdir -p /tmp/survival/data/docs /tmp/survival/data/photos /tmp/survival/keys
+            echo "Survival drill data" > /tmp/survival/data/docs/notes.txt
+            head -c 70000 /dev/urandom > /tmp/survival/data/photos/photo.bin
+            python - <<'PY'
+            import os
+            import yaml
+            from pycoffer.config import Config
+            from pycoffer.main_lib import open_coffer
+            conf = Config.generate(
+                'identity', type='survival', location='/tmp/survival/backup/identity.coffer')
+            with open('/tmp/survival/keys/pycoffer.yml', 'w') as f:
+                yaml.safe_dump(conf, f)
+            os.chmod('/tmp/survival/keys/pycoffer.yml', 0o600)
+            root = '/tmp/survival/data'
+            with open_coffer('/tmp/survival/keys/pycoffer.yml', 'identity', 'wb') as ff:
+                for dirpath, dirs, files in os.walk(root):
+                    dirs.sort()
+                    for name in sorted(files):
+                        path = os.path.join(dirpath, name)
+                        with open(path, 'rb') as src:
+                            ff.write(src.read(), os.path.relpath(path, root))
+            PY
+            pycoffer build --conf /tmp/survival/keys/pycoffer.yml --target /tmp/survival/key
+      - run:
+          name: Compile the C extractor and run its selftest
+          working_directory: extractor
+          command: |
+            sudo apt-get update
+            sudo apt-get install --no-install-recommends -y build-essential
+            gcc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -c extractor.c -o extractor.o
+            gcc -O2 -c tweetnacl.c -o tweetnacl.o
+            gcc -O2 -c zstddeclib.c -o zstddeclib.o
+            gcc extractor.o tweetnacl.o zstddeclib.o -o extractor
+            rm -f *.o
+            ./extractor --selftest vectors
+      - run:
+          name: Extract the backup with the C extractor and verify the restored data
+          working_directory: extractor
+          command: |
+            KEY=$(python -c "import yaml; print(yaml.safe_load(open('/tmp/survival/keys/pycoffer.yml'))['identity']['coffer_key'].hex())")
+            ./extractor extract /tmp/survival/key/coffers/identity.coffer /tmp/survival/restored "$KEY"
+            diff -r /tmp/survival/data /tmp/survival/restored
+
   build:
     executor: python
     steps:
@@ -289,6 +343,11 @@ workflows:
             parameters:
               python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
       - audit:
+          requires: [lint]
+          filters:
+            tags:
+              ignore: /.*/
+      - survival:
           requires: [lint]
           filters:
             tags:
