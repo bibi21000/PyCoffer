@@ -2,7 +2,9 @@
 #
 #   lint ──┬─> test (Python 3.9 ... 3.12, in parallel) ──> build ──> (approval) ──> tag_release
 #          ├─> audit (pip-audit, never blocking)               (branches, main only)
-#          └─> survival (build a backup, compile the C extractor, extract and verify)
+#          └─> survival (build the key with a runtime and the pyz, drill it through
+#                       the embedded runtime, compile the extractor from the key
+#                       copy and extract the backup with it)
 #
 #   tag v<version> ──> lint ──> test ──> build ──> check_tag_version ──> gh_release
 #
@@ -162,14 +164,14 @@ jobs:
               --token $CODECOV_TOKEN
 
   survival:
-    description: The fossil drill - build a survival backup with the survival plugin, compile the C extractor, then extract the backup with it and verify the restored data.
+    description: The full survival drill - build a key with a portable runtime and the pyz (layer 2), drill it through the embedded runtime, then compile the C extractor from the copy of the key and extract the backup with it.
     executor: python
     steps:
       - checkout
       - install:
           extras: "cli"
       - run:
-          name: Build the survival backup
+          name: Build the survival key (coffers, layer 2 runtime and pyz, layer 3 sources)
           command: |
             mkdir -p /tmp/survival/data/docs /tmp/survival/data/photos /tmp/survival/keys
             echo "Survival drill data" > /tmp/survival/data/docs/notes.txt
@@ -193,25 +195,35 @@ jobs:
                         with open(path, 'rb') as src:
                             ff.write(src.read(), os.path.relpath(path, root))
             PY
-            pycoffer build --conf /tmp/survival/keys/pycoffer.yml --target /tmp/survival/key
+            pycoffer runtime -p linux -d /tmp/survival/runtimes
+            pycoffer build --conf /tmp/survival/keys/pycoffer.yml \
+              --target /tmp/survival/key --runtimes /tmp/survival/runtimes
       - run:
-          name: Compile the C extractor and run its selftest
-          working_directory: extractor
+          name: Drill the key through its embedded runtime and pyz (layer 1+2+3, dated report)
+          command: |
+            /tmp/survival/key/runtime-linux/bin/python3 -s -B \
+              /tmp/survival/key/pycoffer.pyz drill /tmp/survival/key \
+              --conf /tmp/survival/keys/pycoffer.yml \
+              --report /tmp/survival/report.txt
+            cat /tmp/survival/report.txt
+            grep -q 'Status : OK' /tmp/survival/report.txt
+            grep -q 'layer 3: selftest ok' /tmp/survival/report.txt
+            cp /tmp/survival/report.txt ./survival-report.txt
+      - store_artifacts:
+          path: survival-report.txt
+      - run:
+          name: Compile the fossil extractor from the copy of the key (the 2075 one-liner) and run its selftest
           command: |
             sudo apt-get update
             sudo apt-get install --no-install-recommends -y build-essential
-            gcc -std=c99 -Wall -Wextra -Werror -pedantic -O2 -c extractor.c -o extractor.o
-            gcc -O2 -c tweetnacl.c -o tweetnacl.o
-            gcc -O2 -c zstddeclib.c -o zstddeclib.o
-            gcc extractor.o tweetnacl.o zstddeclib.o -o extractor
-            rm -f *.o
-            ./extractor --selftest vectors
+            cd /tmp/survival/key/extractor
+            cc *.c -o /tmp/survival/extractor
+            /tmp/survival/extractor --selftest vectors
       - run:
-          name: Extract the backup with the C extractor and verify the restored data
-          working_directory: extractor
+          name: Extract the backup with the fossil extractor and verify the restored data
           command: |
             KEY=$(python -c "import yaml; print(yaml.safe_load(open('/tmp/survival/keys/pycoffer.yml'))['identity']['coffer_key'].hex())")
-            ./extractor extract /tmp/survival/key/coffers/identity.coffer /tmp/survival/restored "$KEY"
+            /tmp/survival/extractor extract /tmp/survival/key/coffers/identity.coffer /tmp/survival/restored "$KEY"
             diff -r /tmp/survival/data /tmp/survival/restored
 
   build:
