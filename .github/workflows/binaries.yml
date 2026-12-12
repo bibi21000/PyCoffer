@@ -50,6 +50,20 @@ jobs:
       - name: Self-test
         working-directory: extractor
         run: ./extractor-linux-musl --selftest vectors
+      - name: Reproducible build check (rebuild from another directory, compare)
+        shell: bash
+        run: |
+          set -e
+          CC=../x86_64-linux-musl-native/bin/x86_64-linux-musl-gcc
+          mkdir -p "$RUNNER_TEMP/rebuild" && cd "$RUNNER_TEMP/rebuild"
+          $CC -std=c99 -pedantic -Wall -Wextra -Werror -O2 -c \
+            "$GITHUB_WORKSPACE/extractor/extractor.c"
+          $CC -O2 -c "$GITHUB_WORKSPACE/extractor/tweetnacl.c" \
+            "$GITHUB_WORKSPACE/extractor/zstddeclib.c"
+          $CC -static -s -o extractor-rebuilt extractor.o tweetnacl.o zstddeclib.o
+          diff <(sha256sum extractor-rebuilt | cut -d' ' -f1) \
+            <(sha256sum "$GITHUB_WORKSPACE/extractor/extractor-linux-musl" | cut -d' ' -f1) \
+            && echo "reproducible: same commit, same bytes"
       - name: Provenance and checksum
         working-directory: extractor
         shell: bash
@@ -161,3 +175,41 @@ jobs:
             extractor/PROVENANCE-macos.txt
             extractor/SHA256SUMS-macos.txt
           if-no-files-found: error
+
+  release:
+    name: release-artifacts
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-musl, windows-msvc, macos-universal]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: extractor-*
+          merge-multiple: true
+          path: dist
+      - name: Install pycoffer
+        run: python -m pip install .
+      - name: Build the pyz and package the vectors
+        run: |
+          pycoffer pyz dist
+          tar czf "dist/vectors-${GITHUB_REF_NAME}.tar.gz" \
+            -C extractor vectors FORMAT.md BUILD.txt
+      - name: Global checksums
+        working-directory: dist
+        run: |
+          sha256sum extractor-* pycoffer.pyz vectors-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" \
+                 --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

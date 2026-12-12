@@ -93,6 +93,27 @@ class RuntimeError_(Exception):
     """The runtimes or the pyz can't be built."""
 
 
+ZIP_EPOCH = (1980, 1, 1, 0, 0, 0)
+"""The fixed timestamp written in the zip entries : the pyz must be
+reproducible byte for byte (same sources -> same sha256, SURVIVAL_KEY.md
+D8). Set SOURCE_DATE_EPOCH to derive it from a build date instead."""
+
+
+def _zip_date():
+    """The zip date_time tuple (honours SOURCE_DATE_EPOCH, clamped to
+    the smallest date the zip format can hold)."""
+    epoch = os.environ.get('SOURCE_DATE_EPOCH')
+    if epoch is None:
+        return ZIP_EPOCH
+    try:
+        moment = datetime.datetime.fromtimestamp(
+            int(epoch), datetime.timezone.utc)
+    except (ValueError, OverflowError, OSError):
+        return ZIP_EPOCH
+    return (max(moment.year, 1980), max(moment.month, 1),
+        max(moment.day, 1), moment.hour, moment.minute, moment.second)
+
+
 def make_pyz(dest=None):
     """Build the thin ``pycoffer.pyz`` zipapp from the installed pycoffer.
 
@@ -105,6 +126,10 @@ def make_pyz(dest=None):
 
     :param dest: the directory which receives the archive (default : the
         current directory).
+
+    The entries are written with a fixed timestamp (``ZIP_EPOCH``, or
+    ``SOURCE_DATE_EPOCH`` when set) and fixed permissions : the archive
+    is reproducible byte for byte from the same sources (D8).
     """
     from importlib.metadata import distribution
 
@@ -129,12 +154,19 @@ def make_pyz(dest=None):
         shutil.copytree(dist, os.path.join(root, os.path.basename(dist)))
         if os.path.exists(target):
             os.remove(target)
+        date = _zip_date()
         with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as zf:
             for base, dirs, files in os.walk(root):
                 dirs.sort()
                 for fname in sorted(files):
                     path = os.path.join(base, fname)
-                    zf.write(path, os.path.relpath(path, root))
+                    arcname = os.path.relpath(path, root).replace(os.sep, '/')
+                    info = zipfile.ZipInfo(arcname, date_time=date)
+                    info.create_system = 0
+                    info.external_attr = 0
+                    info.compress_type = zipfile.ZIP_DEFLATED
+                    with open(path, 'rb') as f:
+                        zf.writestr(info, f.read())
     return target
 
 

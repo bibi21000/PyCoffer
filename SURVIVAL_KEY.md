@@ -181,7 +181,7 @@ planned in Part 3).
 | D5 | Yubikey plugin (HMAC-SHA1 challenge-response KDF) | **P1** | 3–5 d | D2 |
 | D6 | **Layer 3: fossil extractor** — single-file `extractor.c` + TweetNaCl + zstd decompress-only + golden vectors + fuzzing + multi-compiler build | **P1** | 4–6 d | D4 |
 | D7 | Offline notice + auto-generated paper checksums | **P1** | 1 d | D2, D3 |
-| D8 | CI: reproducible builds (`.pyz`, extractor, vectors) + release artifacts | **P2** | 1–2 d | D1, D6 |
+| D8 | CI: reproducible builds (`.pyz`, extractor, vectors) + release artifacts — **implemented (v1)** | **P2** | 1–2 d | D1, D6 |
 | D9 | 2-of-3 Shamir split of the master key | **P2** | 2 d | D5 |
 | D10 | **Survival plugin**: one-command key build from a profile — first version: build + drill (no runtimes yet) | **P1** | 2–3 d | D2, D3 |
 
@@ -453,19 +453,29 @@ sheet** at every run (`paper: N checksum(s) verified`) and fails when
 the sheet and the key diverge — a rebuilt manifest no longer matches a
 stale sheet. Every drill writes its date on the printed sheet.
 
-#### D8 — Reproducible CI (P2) — **partly implemented**
+#### D8 — Reproducible CI (P2) — **implemented (v1)**
 
 Workflow building the `.pyz`, the extractor and the vectors at each release,
 publishing artifacts + sha256. A reproducible build lets a 2075 auditor verify
 the binary matches the source. The multi-compiler part (D6, discipline 2) is
-already wired as `.github/workflows/extractor.yml`; this phase adds the
-release artifacts.
+wired as `.github/workflows/extractor.yml`.
 
-Implemented already: the static extractor binaries (`.github/workflows/
-binaries.yml`, D6 discipline 6) are built on the three native runners with
-PROVENANCE + sha256. Still to do: attaching the artifacts to the GitHub
-release on tag, and making the builds reproducible byte for byte (same
-commit → same sha256).
+Implemented: `.github/workflows/binaries.yml` builds the static extractor
+binaries on the three native runners (D6 discipline 6) and, **on a `v*`
+tag**, the `release` job packages everything into the GitHub release:
+`extractor-linux-musl`, `extractor.exe`, `extractor-macos` (each with its
+PROVENANCE + sha256), the thin `pycoffer.pyz`, a `vectors-<tag>.tar.gz`
+(FORMAT.md + BUILD.txt + the golden vectors) and a global `SHA256SUMS.txt`.
+
+Reproducibility, verified twice (CI rebuilds from another directory and
+compares): the extractor binaries are byte for byte reproducible with the
+same toolchain (same commit → same sha256, independent of the build
+directory); the `.pyz` is reproducible by construction — `make_pyz` writes
+fixed timestamps (`ZIP_EPOCH`, or `SOURCE_DATE_EPOCH`), fixed metadata
+(`create_system = 0`) and forward-slash arcnames. Remaining honest caveat:
+a binary rebuilt with **another** toolchain version may differ — that is
+what PROVENANCE.txt (commit, compiler, flags) and the paper sheet checksums
+are for.
 
 #### D9 — Shamir 2-of-3 (P2) — **implemented (v1)**
 

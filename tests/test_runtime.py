@@ -139,3 +139,34 @@ def test_make_runtime_linux(tmp_path):
     assert 'Python 3.12' in (proc.stdout + proc.stderr)
     with open(os.path.join(runtime, 'RUNTIME.txt')) as f:
         assert 'python-build-standalone' in f.read()
+
+
+def test_make_pyz_is_reproducible(tmp_path):
+    """Same sources -> byte for byte the same archive (D8), whatever the
+    mtimes of the files on disk."""
+    import hashlib
+    first = make_pyz(str(tmp_path))
+    with open(first, 'rb') as f:
+        digest1 = hashlib.sha256(f.read()).hexdigest()
+    os.utime(first, (0, 0))
+    second = make_pyz(str(tmp_path))
+    with open(second, 'rb') as f:
+        digest2 = hashlib.sha256(f.read()).hexdigest()
+    assert digest1 == digest2
+    with zipfile.ZipFile(second) as zf:
+        for info in zf.infolist():
+            assert info.date_time == (1980, 1, 1, 0, 0, 0)
+            assert info.create_system == 0
+            assert '\\' not in info.filename
+
+
+def test_make_pyz_source_date_epoch(tmp_path, monkeypatch):
+    from pycoffer.runtime import make_pyz as mk
+    monkeypatch.setenv('SOURCE_DATE_EPOCH', '1735689600')
+    pyz = mk(str(tmp_path))
+    with zipfile.ZipFile(pyz) as zf:
+        assert all(i.date_time == (2025, 1, 1, 0, 0, 0) for i in zf.infolist())
+    monkeypatch.setenv('SOURCE_DATE_EPOCH', '0')
+    pyz = mk(str(tmp_path))
+    with zipfile.ZipFile(pyz) as zf:
+        assert all(i.date_time == (1980, 1, 1, 0, 0, 0) for i in zf.infolist())
