@@ -385,7 +385,7 @@ int main(int argc, char **argv)
         if (count % 50000 == 0) {
             fprintf(stderr, "mode %d: %llu execs, %lld exec/s\n",
                 FUZZ_MODE, count,
-                (long)(count / (difftime(time(NULL), start) + 1.0)));
+                (long long)(count / (difftime(time(NULL), start) + 1.0)));
         }
     }
     {

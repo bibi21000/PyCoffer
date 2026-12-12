@@ -11,11 +11,9 @@
 #
 # For the long multi-day campaign use the coverage-guided tool instead:
 #
-#   clang -DFUZZ_MODE=1 -fsanitize=fuzzer,address,undefined -g -O1 \
-#       -o fuzz_tar fuzz/extractor_fuzz.c tweetnacl.c zstddeclib.c
-#   ./fuzz_tar fuzz/corpus/tar
-# (same for FUZZ_MODE=0 with fuzz/corpus/container and FUZZ_MODE=2 with
-# fuzz/corpus/pax)
+#   extractor/fuzz/run_long.sh SECONDS_PER_TARGET
+# (clang + libFuzzer, persistent merged corpus, dated report; re-run on a
+# schedule by .github/workflows/fuzz-long.yml)
 set -eu
 cd "$(dirname "$0")/.."
 SECS="${1:-30}"

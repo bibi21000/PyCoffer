@@ -387,9 +387,10 @@ decompress-only). Two commands:
 The whole loop is exercised on every push by the CircleCI `survival` job:
 build a survival backup with the plugin, compile the extractor, extract the
 backup with it and `diff -r` the restored tree against the source data —
-PyCoffer of today verified by the fossil tool of 2075. Still to do: the
-long coverage-guided fuzzing campaign (the harness and the first clean
-runs are in place, see discipline 4), static binary builds.
+PyCoffer of today verified by the fossil tool of 2075. Static binary
+builds are in place (discipline 6), and the long coverage-guided
+fuzzing campaign is wired to CI (discipline 4: `fuzz/run_long.sh`,
+re-run every monday by `.github/workflows/fuzz-long.yml`).
 
 Non-negotiable disciplines:
 
@@ -424,10 +425,18 @@ Non-negotiable disciplines:
    raw PAX parser. First campaign (gcc + ASan + UBSan, december 2025):
    ~100k container, ~300k tar (73 members really written through the
    extraction path) and ~40M pax executions, **zero crash, zero sanitizer
-   report**. The long multi-day campaign remains to be run with the
-   coverage-guided front-end (`clang -fsanitize=fuzzer,address`), then
-   re-run whenever the format or the extractor changes. Either way, this
-   answers the memory-safety objection instead of switching language.
+   report**. The long multi-day campaign is **wired, not yet run to
+   scale**: `fuzz/run_long.sh` drives the coverage-guided front-end
+   (`clang -fsanitize=fuzzer,address,undefined`) against a **persistent
+   corpus** (`FUZZ_CORPUS_HOME`, seeded from the golden-vector corpus,
+   grown then merged minimized after every run), keeps crash/leak/timeout
+   inputs in `fuzz/artifacts/` and writes a dated report
+   (`fuzz/report-<stamp>.txt`). It is re-run **every monday by CI**
+   (`.github/workflows/fuzz-long.yml`, corpus cached between runs, report
+   and crashes uploaded as artifacts), so the campaign accumulates
+   coverage and reacts to every change of the format or the extractor.
+   Either way, this answers the memory-safety objection instead of
+   switching language.
 5. **Self-test before trust**: first action of any freshly built extractor is
    `extractor --selftest vectors` (embedded known answers for SHA-256,
    SecretBox and zstd, then every vector set against its ANSWER.txt).

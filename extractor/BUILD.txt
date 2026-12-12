@@ -72,9 +72,13 @@ container, inner tar, raw PAX) to the parsing code under ASan+UBSan:
 Seeds live in fuzz/corpus/ (regenerated on demand by fuzz/make_seeds.py
 from the committed golden vectors, run.sh does it for you). A crash leaves
 the offending input in extractor_fuzz_crash_mode<N>.bin. For the long
-campaign, use the coverage-guided front-end with clang
--fsanitize=fuzzer,address,undefined (usage is documented at the top of
-fuzz/run.sh).
+coverage-guided campaign (clang + libFuzzer, persistent corpus, dated
+report) use:
+
+  extractor/fuzz/run_long.sh SECONDS_PER_TARGET
+
+It needs clang with libFuzzer (gcc has no libFuzzer) and is re-run on a
+schedule by .github/workflows/fuzz-long.yml.
 
 Trust nothing until the self-test passes (it checks SHA-256, SecretBox and
 zstd against embedded known answers, then decodes every vector set under
