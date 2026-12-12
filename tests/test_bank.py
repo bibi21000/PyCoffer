@@ -19,7 +19,7 @@ from filelock import Timeout as filelockTimeout
 from Crypto.Cipher import AES
 
 import cofferfile
-from cofferfile import META_CHUNK, META_SIZE
+from cofferfile import META_SIZE, META_STRUCT
 from pycoffer import CofferInfo
 from pycoffer.coffers.bank import CofferBank, open as store_bank
 from naclfile.zstd import open as zstd_open
@@ -60,10 +60,9 @@ def test_zstd_extract(random_path, random_name, buff_size, file_size):
     final = False
     while True:
         size_meta = datar[beg:beg + META_SIZE]
-        size_struct = datar[beg:beg + META_CHUNK]
-        if len(size_struct) == 0:
+        if len(size_meta) == 0:
             break
-        size_data = struct.unpack('<I', size_struct)[0]
+        size_data, format_version, suite = META_STRUCT.unpack(size_meta)[:3]
         chunk = datar[beg + META_SIZE:beg + size_data + META_SIZE]
         beg += size_data + META_SIZE
 
@@ -71,6 +70,9 @@ def test_zstd_extract(random_path, random_name, buff_size, file_size):
         nonce = chunk[16:31]
         ciphertext = chunk[31:]
         cipher = AES.new(key, AES.MODE_OCB, nonce=nonce)
+        # Since the cipher suite 1, the header of the chunk is authenticated
+        # as the associated data of the OCB (see Cryptor.AAD_SUITE).
+        cipher.update(cofferfile.Cryptor.header_aad(format_version, suite))
         plain = cipher.decrypt_and_verify(ciphertext, tag)
         assert not final, "no chunk after the end-of-stream chunk"
         version, _, number, flags = inner.unpack_from(plain)
