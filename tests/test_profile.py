@@ -169,6 +169,31 @@ def test_open_mode():
     classes.append(plib.load_plugin('rsync'))
     assert plib.open_mode(classes) == 'a'
     assert plib.open_mode(classes, dry=True) == 'r'
+    assert plib.open_mode(classes, read_only=True) == 'r'
+
+
+def test_read_only_mode_refuses_changing_steps(env):
+    env.write(daily(env))
+    prof = plib.get_profile('daily', env.profiles)
+    before = env.members()
+    with pytest.raises(plib.ProfileError, match='refuses a step which may change the coffer'):
+        plib.validate(prof, read_only=True)
+    with pytest.raises(plib.ProfileError, match='refuses a step which may change the coffer'):
+        plib.run_profile(lambda mode: open_coffer(env.conf, 'test', mode), prof, read_only=True)
+    assert env.members() == before
+
+
+def test_read_only_mode_runs_read_only_plugins(env):
+    target = os.path.join(env.path, 'a.txt.enc')
+    env.write({'p': {'steps': [
+        {'plugin': 'crypt', 'source': os.path.join(env.docs, 'a.txt'), 'target': target},
+    ]}})
+    prof = plib.get_profile('p', env.profiles)
+    steps = plib.validate(prof, read_only=True)
+    assert [cls.__name__ for _, cls in steps] == ['Crypt']
+    results = plib.run_profile(lambda mode: open_coffer(env.conf, 'test', mode), prof, read_only=True)
+    assert [r.ok for r in results] == [True]
+    assert os.path.isfile(target)
 
 
 def test_plugins_for_profile():
@@ -417,6 +442,16 @@ def test_cli_run_dry(env):
         'daily', '--dry')
     assert result.exit_code == 0, result.output
     assert 'would import' in result.output
+    assert env.members() == before
+
+
+def test_cli_run_read_only(env):
+    env.write(daily(env))
+    before = env.members()
+    result = env.run_profile_cmd('run', '--conf', env.conf, '--coffer', 'test', '-P', env.profiles,
+        'daily', '--read-only')
+    assert result.exit_code != 0
+    assert 'refuses a step which may change the coffer' in result.output
     assert env.members() == before
 
 

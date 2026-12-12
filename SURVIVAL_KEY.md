@@ -136,7 +136,7 @@ planned in Part 3).
 | L8 | **Physical tampering of key A**: carried readers can be replaced | Hostile code execution | Read-only media / write-protect switch; paper checksums of every artifact (D7); layer 3 is small enough to audit by eye |
 | L9 | **Exfiltration at restore time**: decrypting on the compromised machine leaks everything | Total loss | Procedure: restore on an **offline / live-USB machine only** |
 | L10 | **Master key loss**: a coffer without its key is encrypted noise | Definitive | Paper copy of the key (or 2-of-3 Shamir split, D9) |
-| L11 | **Hostile profiles file**: `~/.pycoffer-profiles.yml` runs plugin steps on load — a tampered profile on the restore machine can trigger hostile imports | Code execution at the worst moment | In rescue/drill mode, only read-only steps are allowed; the profile that built the key is checksummed on key C |
+| L11 | **Hostile profiles file**: `~/.pycoffer-profiles.yml` runs plugin steps on load — a tampered profile on the restore machine can trigger hostile imports | Code execution at the worst moment | **Implemented**: `pycoffer profile run --read-only` refuses any step whose plugin may change the coffer (plugins declare `profile_mode`); the coffer is opened read only. The profile that built the key is checksummed on key C |
 
 ### 2.2 Human limitations
 
@@ -346,7 +346,10 @@ notice (D7), **copies the profile itself onto the key**, then runs the drill
 (D3) and refuses to finish silently on failure. Single command, but every
 brick stays independently testable.
 
-In rescue/drill mode the plugin only accepts read-only steps (L11).
+In rescue/drill mode the plugin only accepts read-only steps (L11) — the
+profiles engine enforces it: `run_profile(..., read_only=True)` validates the
+whole profile before opening the coffer and rejects any step whose plugin is
+not `profile_mode == 'r'`.
 
 ---
 

@@ -204,8 +204,11 @@ def profile_plugins():
     help="Don't change anything, only show what each step would do.")
 @click.option("--keep-going", is_flag=True, default=False,
     help="Run the next steps when one fails (default : stop at the first failure).")
+@click.option("--read-only", is_flag=True, default=False,
+    help="Rescue mode : refuse any step which may change the coffer "
+         "(the coffer is opened read only).")
 @click.pass_context
-def profile_run(ctx, conf, coffer, profiles, name, dry, keep_going):
+def profile_run(ctx, conf, coffer, profiles, name, dry, keep_going, read_only):
     from click.core import ParameterSource
     plib, prof = _load_profile(profiles, name)
     # The coffer : --coffer, else the one of the profile, else the default
@@ -213,7 +216,7 @@ def profile_run(ctx, conf, coffer, profiles, name, dry, keep_going):
         coffer = prof.coffer
     try:
         results = plib.run_profile(lambda mode: main_lib.open_coffer(conf, coffer, mode),
-            prof, dry=dry, keep_going=keep_going)
+            prof, dry=dry, keep_going=keep_going, read_only=read_only)
     except plib.ProfileError as exc:
         raise click.ClickException(str(exc)) from None
     failed = 0
