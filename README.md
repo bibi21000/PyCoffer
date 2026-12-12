@@ -19,6 +19,7 @@ Developer doc : https://bibi21000.github.io/PyCoffer/dev/coffer.html
 |------|------------|-----|
 | `bank` | Whole container (names, sizes, structure, integrity) + files | Real data |
 | `store` | Whole container | Real data |
+| `survival` | Whole container, framing pinned (suite 0, format 1, KDF profile 3) | Long-term archives, survival keys |
 | `market` | **Content of the files only** | **Tests only** |
 | `null` | **None** (compression only) | **Tests only** |
 
@@ -31,6 +32,15 @@ Developer doc : https://bibi21000.github.io/PyCoffer/dev/coffer.html
 >
 > Opening one of them emits a `pycoffer.InsecureCofferWarning`. In your tests, silence it with
 > `warnings.simplefilter("ignore", pycoffer.InsecureCofferWarning)`.
+
+### The `survival` type
+
+A `store` coffer frozen for the long run: the cipher suite (0: plain Nacl SecretBox), the chunk
+format (1) and the KDF profile (3) are pinned, whatever the installed libraries write by default.
+A coffer written today stays decodable by the read-only C extractor of a survival key, decades
+from now. The `survival` plugin builds a complete offline USB key with it (`pycoffer survival
+build`, `pycoffer survival update`, `pycoffer survival drill`): see
+[SURVIVAL_KEY.md](SURVIVAL_KEY.md).
 
 ## Plugins
 
