@@ -200,7 +200,7 @@ jobs:
       - run:
           name: The tag must match the version of pyproject.toml
           command: |
-            python - <<'PY'
+            python - \<<'PY'
             import os
             import tomllib
 
