@@ -816,6 +816,10 @@ class Coffer:
     @staticmethod
     def _fsync_path(path, directory=False):
         """Flush a file (or a directory) to the disk"""
+        if directory is True and os.name == 'nt':
+            # Windows can't os.open a directory : the fsync of the file
+            # itself plus the atomic os.replace are the guarantee there
+            return
         flags = os.O_RDONLY
         if directory:
             flags |= getattr(os, 'O_DIRECTORY', 0)
