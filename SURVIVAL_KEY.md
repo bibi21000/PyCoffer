@@ -1,5 +1,11 @@
 # SURVIVAL_KEY — The PyCoffer Survival Key
 
+> Imagine the AIs have taken control of every connected data store.
+> The only way for me to survive is to have my personal data on an encrypted
+> key, with the utilities to recover it carried by that same key.
+> The decryption keys and any other data needed to decrypt are stored on
+> another medium (file, yubikey, ...).
+
 > **Status:** working specification / roadmap (living document — under active design, not published)
 > **Prerequisites:** read [docs/usage/rescue.rst](docs/usage/rescue.rst) (the LTB concept) and [AUDITS.md](AUDITS.md) (audit v1.0)
 
