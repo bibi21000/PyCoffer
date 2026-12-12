@@ -34,6 +34,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import urllib.error
 import urllib.request
 import zipfile
 
@@ -173,16 +174,21 @@ def make_pyz(dest=None):
 def _github_request(url, timeout):
     """Open an api.github.com request, authenticated when possible.
 
-    A ``GITHUB_TOKEN``/``GH_TOKEN`` environment (CI) raises the api rate
-    limit from 60/hour (per shared IP) to 1000/hour."""
+    A valid ``GITHUB_TOKEN``/``GH_TOKEN`` environment (CI) raises the api
+    rate limit from 60/hour (per shared IP) to 1000/hour. A rejected
+    token (401) falls back to the anonymous request instead of failing."""
     token = os.environ.get('GITHUB_TOKEN') or os.environ.get('GH_TOKEN')
-    if token:
-        request = urllib.request.Request(url,
-            headers={'Authorization': f'Bearer {token}',
-                'X-GitHub-Api-Version': '2022-11-28'})
-    else:
-        request = url
-    return urllib.request.urlopen(request, timeout=timeout)
+    if not token:
+        return urllib.request.urlopen(url, timeout=timeout)
+    request = urllib.request.Request(url,
+        headers={'Authorization': f'Bearer {token}',
+            'X-GitHub-Api-Version': '2022-11-28'})
+    try:
+        return urllib.request.urlopen(request, timeout=timeout)
+    except urllib.error.HTTPError as exc:
+        if exc.code != 401:
+            raise
+        return urllib.request.urlopen(url, timeout=timeout)
 
 
 def resolve_asset(platform, release=None, python_version='3.12'):
