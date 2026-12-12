@@ -1,9 +1,12 @@
 # Multi-compiler build of the survival extractor (layer 3, SURVIVAL_KEY.md).
 #
 # The fossil layer must be accepted by any C compiler, forever: this workflow
-# compiles extractor/extractor.c with warnings-as-errors on gcc, clang, tcc,
-# Apple clang and msvc (Windows runner), then runs its self-test.
-# See extractor/BUILD.txt and SURVIVAL_KEY.md (D6, discipline 2).
+# compiles extractor/ (our extractor.c with warnings-as-errors, plus the
+# vendored TweetNaCl and zstd decompress-only sources) on gcc, clang, tcc,
+# Apple clang and msvc (Windows runner), then runs the self-test, which
+# decodes every golden vector set (extractor/vectors/) against its
+# ANSWER.txt.
+# See extractor/BUILD.txt, extractor/FORMAT.md and SURVIVAL_KEY.md (D6).
 
 name: extractor
 
@@ -23,26 +26,26 @@ jobs:
         include:
           - name: linux-gcc
             os: ubuntu-latest
-            build: gcc -std=c99 -pedantic -Wall -Wextra -Werror -o extractor extractor.c
-            run: ./extractor --selftest
+            build: gcc -std=c99 -pedantic -Wall -Wextra -Werror -O1 -c extractor.c && gcc -O2 -c tweetnacl.c zstddeclib.c && gcc -o extractor extractor.o tweetnacl.o zstddeclib.o
+            run: ./extractor --selftest vectors
           - name: linux-clang
             os: ubuntu-latest
-            build: clang -std=c99 -pedantic -Wall -Wextra -Werror -o extractor extractor.c
-            run: ./extractor --selftest
+            build: clang -std=c99 -pedantic -Wall -Wextra -Werror -O1 -c extractor.c && clang -O2 -c tweetnacl.c zstddeclib.c && clang -o extractor extractor.o tweetnacl.o zstddeclib.o
+            run: ./extractor --selftest vectors
           - name: linux-tcc
             os: ubuntu-latest
             setup: sudo apt-get update && sudo apt-get install -y tcc
-            build: tcc -o extractor extractor.c
-            run: ./extractor --selftest
+            build: tcc -o extractor extractor.c tweetnacl.c zstddeclib.c
+            run: ./extractor --selftest vectors
           - name: macos-clang
             os: macos-latest
-            build: clang -std=c99 -pedantic -Wall -Wextra -Werror -o extractor extractor.c
-            run: ./extractor --selftest
+            build: clang -std=c99 -pedantic -Wall -Wextra -Werror -O1 -c extractor.c && clang -O2 -c tweetnacl.c zstddeclib.c && clang -o extractor extractor.o tweetnacl.o zstddeclib.o
+            run: ./extractor --selftest vectors
           - name: windows-msvc
             os: windows-latest
             msvc: true
-            build: cl /nologo /TC /W4 /WX /Fe:extractor.exe extractor.c
-            run: ./extractor.exe --selftest
+            build: cl /nologo /TC /W4 /WX /c extractor.c && cl /nologo /TC /O2 /c tweetnacl.c zstddeclib.c && cl /nologo /Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
+            run: ./extractor.exe --selftest vectors
     steps:
       - uses: actions/checkout@v4
       - name: Install tcc
@@ -53,7 +56,9 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
       - name: Build (${{ matrix.name }})
         working-directory: extractor
+        shell: bash
         run: ${{ matrix.build }}
       - name: Self-test
         working-directory: extractor
+        shell: bash
         run: ${{ matrix.run }}

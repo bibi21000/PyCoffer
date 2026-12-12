@@ -226,8 +226,8 @@ SURVIVAL_KEY/
 ├── pycoffer.pyz                                   # layer 2, thin top layer
 ├── extractor/                                     # layer 3 (D6) — TEXT ONLY
 │   ├── extractor.c
-│   ├── tweetnacl.c / tweetnacl.h
-│   ├── zstd_dec.c ...
+│   ├── tweetnacl.c / tweetnacl.h              # vendored, public domain
+│   ├── zstddeclib.c / zstd.h                  # vendored zstd, decompress-only
 │   ├── vectors/               # versioned golden vector sets (v1/, v2/, ...)
 │   ├── FORMAT.md              # container format spec, plain text
 │   └── BUILD.txt              # one line: cc *.c -o extractor
@@ -306,6 +306,14 @@ unless the key was also extracted and sealed on paper (recommended, L10).
 A single-file, read-only extractor: parse the pinned container format,
 decrypt (SecretBox), decompress (zstd), write files. Nothing else.
 
+**Status: the C core is implemented and proven** (`extractor/extractor.c`,
+vendored TweetNaCl 20140427 + zstd v1.5.6 decompress-only): it decodes the
+real golden vectors — `./extractor --selftest vectors` — with the full
+pipeline (chunk framing, SecretBox, two zstd layers, PAX tar, SHA-256,
+fail-closed checks), under `-Wall -Wextra -Werror -pedantic` and clean
+under ASan. Still to do: the `extract COFFER DEST` command (writing files,
+path-traversal hardened), fuzzing campaign, static binary builds.
+
 Non-negotiable disciplines:
 
 1. **Vendored audited crypto only**: TweetNaCl (public domain, single file)
@@ -331,7 +339,9 @@ Non-negotiable disciplines:
    coffers until clean — this answers the memory-safety objection instead of
    switching language.
 5. **Self-test before trust**: first action of any freshly built extractor is
-   `extractor --selftest vectors.bin`. Vectors pass → trust it; fail → don't.
+   `extractor --selftest vectors` (embedded known answers for SHA-256,
+   SecretBox and zstd, then every vector set against its ANSWER.txt).
+   Vectors pass → trust it; fail → don't.
 6. **Source is the artifact**: static binaries (musl Linux, Windows, macOS)
    are convenience; `FORMAT.md` in plain text plus printable source is the
    guarantee (optionally archived on paper).

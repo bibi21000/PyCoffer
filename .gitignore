@@ -173,3 +173,4 @@ junit.xml
 extractor/extractor
 extractor/extractor.exe
 extractor/extractor_selftest.tmp
+extractor/*.o

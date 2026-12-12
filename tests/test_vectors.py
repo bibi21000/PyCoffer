@@ -109,6 +109,16 @@ def test_verify_rejects_a_missing_member(tmp_path):
         vectors.verify(str(tmp_path))
 
 
+def test_committed_set_matches_the_generator():
+    root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..',
+        'extractor', 'vectors')
+    if not os.path.isdir(os.path.join(root, 'v1')):
+        pytest.skip('committed vector set not present')
+    with open(os.path.join(root, 'v1', 'ANSWER.txt'), 'rt') as f:
+        assert f.read() == vectors.answer_text()
+    assert vectors.verify(root) == [name for name, _ in vectors.members()]
+
+
 def test_cli_generate_and_verify(tmp_path, capsys):
     assert vectors.main(['generate', str(tmp_path)]) is None or True
     vectors.main(['generate', str(tmp_path)])

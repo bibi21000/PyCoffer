@@ -14,7 +14,8 @@ specifications.
 
 A survival coffer (`.coffer` file) is a sequence of encrypted chunks. After
 decryption and reassembly, a chunk stream is a zstd frame; decompressed, it
-is a tar archive whose members are the stored files.
+is a tar archive whose members hold one more zstd frame each: the stored
+files.
 
 ```
 disk file = chunk * n
@@ -23,8 +24,10 @@ payload   = SecretBox seal of a plaintext chunk
 plaintext = HEADER (26 bytes) + data
 ```
 
-Layer order on write: `tar -> zstd -> Nacl chunk encryption -> disk`. The
-reader reverses it: `disk -> chunks -> SecretBox open -> zstd -> tar`.
+Layer order on write: `member content -> zstd (per member) -> tar -> zstd
+(container) -> Nacl chunk encryption -> disk`. The reader reverses it:
+`disk -> chunks -> SecretBox open -> zstd (container) -> tar -> zstd (per
+member) -> member content`.
 
 ## 2. Chunk framing (META)
 
@@ -86,30 +89,46 @@ Default plaintext chunk size (writer): 65504 bytes of `HEADER + data`
 (65536 buffer - 32 META). Readers must accept any size up to their
 configured maximum: do not hardcode 65504.
 
-## 5. Compression (zstd)
+## 5. Compression (zstd, two layers)
 
-Concatenating the `data` of all chunks of the stream (in counter order)
-yields a standard zstd frame (magic `0x28 B5 2F FD`). PyCoffer writes it
-with python-zstandard, compression level 12, default window; a decompressor
-must simply be a conforming zstd decoder (decompression only: the
-extractor never compresses).
+**Container layer**: concatenating the `data` of all chunks of the stream
+(in counter order) yields a standard zstd frame (magic `0x28 B5 2F FD`),
+which decompresses to the tar archive of section 6.
+
+**Member layer**: the content of EVERY tar member is itself a standalone
+zstd frame; the stored file is the decompression of that frame. An empty
+file is stored as a tiny valid frame (9 bytes for the empty content) that
+decompresses to zero bytes.
+
+Both layers are written by python-zstandard, compression level 12, default
+window; a decompressor must simply be a conforming zstd decoder
+(decompression only: the extractor never compresses).
 
 ## 6. Archive (tar)
 
-The zstd frame decompresses to a tar archive written by Python `tarfile`
-with `format=GNU_FORMAT` (GNU tar extensions for long names and big files)
-in Python 3.12+:
+The container zstd frame decompresses to a tar archive written by Python
+`tarfile` with its default format, PAX (POSIX.1-2001) since Python 3.8:
 
-* members are regular files and their parent directories;
+* members are regular files; parent directories may appear as entries;
+* each member MAY be preceded by a pax extended header (typeflag `x`,
+  named `././@PaxHeader`); its records are `length keyword=value\n` lines
+  (the length covers the whole record including the length digits). The
+  extractor must honor the `path` record (it carries the real member name;
+  long names exceed the 100-byte tar name field) and MAY ignore the other
+  records (mtime, ...);
+* GNU long-name entries (typeflag `L`) may also appear in archives written
+  by other producers: support them the same way (their content is the
+  name of the next member);
+* typeflags to accept: `0` and `\0` (regular file), `5` (directory), `x`
+  (pax extended header), `L` (GNU long name). Anything else: fail closed;
 * the extractor should not rely on member ordering, on uid/gid/uname/gname,
   on mtime, or on permission bits: PyCoffer only guarantees the member
   names and their contents;
-* long names appear as GNU long-name (`L` typeflag) entries preceding the
-  real header - a conforming tar reader (or a small GNU-longname-aware
-  parser) handles them;
 * member names may contain `/` directory separators. A survival extractor
   MUST refuse absolute paths and `..` components (path traversal) before
   writing anything to disk.
+* tar header checksums (the octal field at offset 148, summed with the
+  field itself as spaces) must be verified before trusting a header.
 
 ## 7. Golden vectors (`vectors/v1/`)
 
