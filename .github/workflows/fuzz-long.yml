@@ -1,0 +1,42 @@
+name: fuzz-long
+
+on:
+  schedule:
+    # Every monday 03:00 UTC : the long coverage-guided campaign
+    # (libFuzzer) re-runs whenever the format or the extractor changed.
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+    inputs:
+      seconds:
+        description: 'Seconds per target (default 600)'
+        default: '600'
+
+permissions:
+  contents: read
+
+jobs:
+  libfuzzer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Restore the grown corpus
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pycoffer-fuzz
+          key: pycoffer-fuzz-corpus-${{ github.run_id }}
+          restore-keys: pycoffer-fuzz-corpus-
+
+      - name: Run the long campaign
+        run: extractor/fuzz/run_long.sh "${{ github.event.inputs.seconds || '600' }}"
+
+      - name: Upload the report and any crash
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fuzz-report
+          path: |
+            extractor/fuzz/report-*.txt
+            extractor/fuzz/artifacts/
+          if-no-files-found: ignore

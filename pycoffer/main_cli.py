@@ -19,6 +19,31 @@ def cli():
     pass
 
 
+@cli.command(help='Print the format contract of this reader (see SURVIVAL_KEY.md D4). '
+    "With a COFFER argument, fingerprint it (without the key) and tell if "
+    'this reader accepts it.')
+@click.option('--contract', is_flag=True, default=False,
+    help='Print the full format contract (a one-line summary otherwise).')
+@click.argument('coffer', required=False,
+    type=click.Path(exists=True, dir_okay=False))
+def version(contract, coffer):
+    from .contract import contract_line, contract_text, file_contract
+    if coffer is None and not contract:
+        click.echo(contract_line())
+        return
+    click.echo(contract_text())
+    if coffer is not None:
+        try:
+            lines, readable = file_contract(coffer)
+        except (ValueError, OSError) as exc:
+            raise click.ClickException(f'cannot fingerprint {coffer} : '
+                f'{type(exc).__name__}: {exc}') from None
+        for line in lines:
+            click.echo(line)
+        if not readable:
+            raise click.exceptions.Exit(1)
+
+
 @cli.command(help='Generate configuration for a new coffer. The configuration holds the keys: '
     'use --output to write it in a private (600) file instead of printing it.')
 @click.option('-f', "--coffer",
@@ -204,8 +229,11 @@ def profile_plugins():
     help="Don't change anything, only show what each step would do.")
 @click.option("--keep-going", is_flag=True, default=False,
     help="Run the next steps when one fails (default : stop at the first failure).")
+@click.option("--read-only", is_flag=True, default=False,
+    help="Rescue mode : refuse any step which may change the coffer "
+         "(the coffer is opened read only).")
 @click.pass_context
-def profile_run(ctx, conf, coffer, profiles, name, dry, keep_going):
+def profile_run(ctx, conf, coffer, profiles, name, dry, keep_going, read_only):
     from click.core import ParameterSource
     plib, prof = _load_profile(profiles, name)
     # The coffer : --coffer, else the one of the profile, else the default
@@ -213,7 +241,7 @@ def profile_run(ctx, conf, coffer, profiles, name, dry, keep_going):
         coffer = prof.coffer
     try:
         results = plib.run_profile(lambda mode: main_lib.open_coffer(conf, coffer, mode),
-            prof, dry=dry, keep_going=keep_going)
+            prof, dry=dry, keep_going=keep_going, read_only=read_only)
     except plib.ProfileError as exc:
         raise click.ClickException(str(exc)) from None
     failed = 0

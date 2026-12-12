@@ -28,6 +28,7 @@ from pycoffer import main_cli
 from pycoffer.coffers import bank
 from pycoffer.coffers import store
 from pycoffer.coffers import market
+from pycoffer.coffers import survival
 import pycoffer.coffers.null
 
 from pycoffer import profile

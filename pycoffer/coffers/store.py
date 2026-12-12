@@ -28,6 +28,10 @@ class CofferStore(Coffer):
     chunked_container = True
     """Container encrypted with Nacl (naclfile), files only compressed in the temporary directory."""
 
+    container_class = TarZstdNaclFile
+    """The container class (a naclfile tar). Subclasses may pin another one
+    (CofferSurvival pins a container whose cipher suite never drifts)."""
+
     def __init__(self, filename=None, mode=None, fileobj=None,
             auto_flush=False, backup=None,
             coffer_key=None,
@@ -82,7 +86,7 @@ class CofferStore(Coffer):
         super().__init__(filename=filename, mode=mode, fileobj=fileobj,
             auto_flush=auto_flush, backup=backup,
             secure_open=zstd_open, secure_params=secure_params,
-            container_class=TarZstdNaclFile,
+            container_class=self.container_class,
             container_params={'secret_key': coffer_key, 'allow_legacy': allow_legacy is True},
             allow_legacy=allow_legacy,
             **kwargs)

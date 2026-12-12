@@ -168,17 +168,22 @@ def get_profile(name, filename=None):
     return profiles[name]
 
 
-def validate(profile):
+def validate(profile, read_only=False):
     """Check every step of a profile : known plugin, known and required parameters.
 
     Nothing is run. A profile must be validated before being run : a typo in the
     last step must not be discovered after the first ones have been done.
 
+    :param read_only: rescue mode : refuse the steps whose plugin may change
+        the coffer (see :attr:`ProfileInterface.profile_mode`).
     :returns: the list of the ``(step, plugin class)``"""
     ret = []
     for step in profile.steps:
         try:
             plgcls = load_plugin(step.plugin)
+            if read_only and plgcls.profile_mode != 'r':
+                raise ProfileError("refuses a step which may change the coffer "
+                    f"(plugin {step.plugin!r} opens it in {plgcls.profile_mode!r} mode)")
             unknown = sorted(set(step.params) - set(plgcls.profile_params))
             if unknown:
                 raise ProfileError(f"unknown parameter(s) {unknown} "
@@ -192,11 +197,12 @@ def validate(profile):
     return ret
 
 
-def open_mode(plugin_classes, dry=False):
+def open_mode(plugin_classes, dry=False, read_only=False):
     """The mode to open the coffer in for a list of plugin classes.
 
-    Read only for a dry run, or when no plugin changes the coffer."""
-    if dry is True:
+    Read only for a dry run, a read-only (rescue) profile, or when no plugin
+    changes the coffer."""
+    if dry is True or read_only is True:
         return 'r'
     if any(plgcls.profile_mode != 'r' for plgcls in plugin_classes):
         return 'a'
@@ -242,13 +248,16 @@ def run_steps(coffer_file, steps, dry=False, keep_going=False):
     return results
 
 
-def run_profile(open_coffer, profile, dry=False, keep_going=False):
+def run_profile(open_coffer, profile, dry=False, keep_going=False, read_only=False):
     """Validate then run a profile.
 
     :param open_coffer: a function ``mode -> coffer`` (a context manager).
+    :param read_only: rescue mode : refuse any step which may change the
+        coffer, and open the coffer read only. Nothing is run when one step
+        is refused.
     :returns: the list of :class:`StepResult`."""
-    steps = validate(profile)
-    mode = open_mode([plgcls for _, plgcls in steps], dry=dry)
+    steps = validate(profile, read_only=read_only)
+    mode = open_mode([plgcls for _, plgcls in steps], dry=dry, read_only=read_only)
     with open_coffer(mode) as ff:
         return run_steps(ff, steps, dry=dry, keep_going=keep_going)
 

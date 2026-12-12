@@ -1,0 +1,73 @@
+# Native build of the layer 2 portable runtimes (SURVIVAL_KEY.md D1).
+#
+# The interpreter of a platform can only run on this platform: this workflow
+# prepares runtime-windows on a Windows runner and runtime-macos on a macOS
+# runner (python-build-standalone install_only_stripped + the native wheels
+# installed inside by its own pip), then proves the whole layer 2 on the
+# spot: the thin pycoffer.pyz runs through the embedded runtime (entry
+# points included) and a survival coffer round trips through it (native
+# PyNaCl + zstd wheels, no host site-packages thanks to -s).
+# The linux runtime is drilled by the CircleCI survival job (full loop).
+
+name: runtime
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  runtime:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macos-runtime
+            os: macos-latest
+            platform: macos
+            py: runtimes/runtime-macos/bin/python3
+          - name: windows-runtime
+            os: windows-latest
+            platform: windows
+            py: runtimes/runtime-windows/python.exe
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pycoffer (host)
+        run: python -m pip install -e ".[cli]"
+      - name: Prepare the ${{ matrix.platform }} runtime
+        env:
+          # The api.github.com lookup of the python-build-standalone
+          # release is rate limited to 60/hour per (shared) runner IP:
+          # authenticate to get 1000/hour.
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pycoffer runtime -p ${{ matrix.platform }} -d runtimes
+      - name: Write the pyz
+        run: pycoffer pyz runtimes
+      - name: The pyz runs through the embedded runtime (entry points)
+        shell: bash
+        run: |
+          "${{ matrix.py }}" -s -B runtimes/pycoffer.pyz --help
+          "${{ matrix.py }}" -s -B runtimes/pycoffer.pyz --help | grep -q survival
+      - name: Survival coffer round trip through the runtime and the pyz
+        shell: bash
+        run: |
+          set -e
+          mkdir -p smoke
+          cd smoke
+          PY="../${{ matrix.py }}"
+          PYZ=../runtimes/pycoffer.pyz
+          "$PY" -s -B "$PYZ" generate --coffer s --type survival \
+            --location s.coffer --output conf.yml
+          echo "survival smoke ${{ matrix.os }}" > doc.txt
+          "$PY" -s -B "$PYZ" add --conf conf.yml --coffer s \
+            --source doc.txt --target docs/doc.txt
+          "$PY" -s -B "$PYZ" ls --conf conf.yml --coffer s
+          "$PY" -s -B "$PYZ" extract --conf conf.yml --coffer s \
+            --path out --all
+          diff doc.txt out/docs/doc.txt

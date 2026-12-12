@@ -1,0 +1,215 @@
+# Static builds of the survival extractor (layer 3, SURVIVAL_KEY.md D6).
+#
+# The source is the artifact; a static binary is a convenience which
+# removes the compiler requirement on the restore machine. Each target is
+# built on its native CI runner, proven by its self-test and shipped with
+# its own PROVENANCE.txt (commit, compiler, flags) and sha256 - the
+# checksum to copy on the paper sheet (key C) before trusting the binary.
+#
+#   linux-musl : musl.cc toolchain, -static, static-pie, stripped
+#                (verified: "statically linked", selftest ok)
+#   windows    : msvc with /MT (static CRT); the system DLLs of Windows
+#                itself (kernel32, ...) are unavoidable
+#   macos      : universal x86_64 + arm64; macOS cannot be fully static
+#                (libSystem), the binary only needs the OS
+#
+# The survival plugin carries them on the key with `survival build
+# --binaries DIR` (binaries/, checksummed by the manifest and pinned on
+# the paper sheet). Attaching the artifacts to a GitHub release is the
+# object of D8.
+
+name: binaries
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+jobs:
+  linux-musl:
+    name: linux-musl-static
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the musl toolchain
+        run: |
+          curl -fsSLO https://musl.cc/x86_64-linux-musl-native.tgz
+          tar xzf x86_64-linux-musl-native.tgz
+      - name: Build (static, warnings-as-errors on our code)
+        working-directory: extractor
+        shell: bash
+        run: |
+          set -e
+          CC=../x86_64-linux-musl-native/bin/x86_64-linux-musl-gcc
+          $CC -std=c99 -pedantic -Wall -Wextra -Werror -O2 -c extractor.c
+          $CC -O2 -c tweetnacl.c zstddeclib.c
+          $CC -static -s -o extractor-linux-musl extractor.o tweetnacl.o zstddeclib.o
+          rm -f *.o
+          ldd ./extractor-linux-musl | grep -q "statically linked"
+      - name: Self-test
+        working-directory: extractor
+        run: ./extractor-linux-musl --selftest vectors
+      - name: Reproducible build check (rebuild from another directory, compare)
+        shell: bash
+        run: |
+          set -e
+          CC=../x86_64-linux-musl-native/bin/x86_64-linux-musl-gcc
+          mkdir -p "$RUNNER_TEMP/rebuild" && cd "$RUNNER_TEMP/rebuild"
+          $CC -std=c99 -pedantic -Wall -Wextra -Werror -O2 -c \
+            "$GITHUB_WORKSPACE/extractor/extractor.c"
+          $CC -O2 -c "$GITHUB_WORKSPACE/extractor/tweetnacl.c" \
+            "$GITHUB_WORKSPACE/extractor/zstddeclib.c"
+          $CC -static -s -o extractor-rebuilt extractor.o tweetnacl.o zstddeclib.o
+          diff <(sha256sum extractor-rebuilt | cut -d' ' -f1) \
+            <(sha256sum "$GITHUB_WORKSPACE/extractor/extractor-linux-musl" | cut -d' ' -f1) \
+            && echo "reproducible: same commit, same bytes"
+      - name: Provenance and checksum
+        working-directory: extractor
+        shell: bash
+        run: |
+          {
+            echo "pycoffer survival extractor - static binary (layer 3)"
+            echo "target : linux-musl x86_64 (-static, stripped)"
+            echo "commit : $GITHUB_SHA"
+            echo "date : $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            ../x86_64-linux-musl-native/bin/x86_64-linux-musl-gcc --version | head -1
+            echo "flags : -std=c99 -pedantic -Wall -Wextra -Werror -O2 (extractor.c), -O2 (vendored), -static -s (link)"
+            echo "selftest : ok (vectors/v1)"
+          } > PROVENANCE-linux-musl.txt
+          sha256sum extractor-linux-musl > SHA256SUMS-linux-musl.txt
+          cat SHA256SUMS-linux-musl.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extractor-linux-musl
+          path: |
+            extractor/extractor-linux-musl
+            extractor/PROVENANCE-linux-musl.txt
+            extractor/SHA256SUMS-linux-musl.txt
+          if-no-files-found: error
+
+  windows-msvc:
+    name: windows-static-crt
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up MSVC
+        uses: ilammy/msvc-dev-cmd@v1
+      - name: Build (/MT, static CRT, warnings-as-errors on our code)
+        working-directory: extractor
+        shell: bash
+        run: |
+          set -e
+          cl -nologo -TC -W4 -WX -O2 -MT -c extractor.c
+          cl -nologo -TC -O2 -MT -c tweetnacl.c zstddeclib.c
+          cl -nologo -Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
+          rm -f *.obj
+      - name: Self-test
+        working-directory: extractor
+        shell: bash
+        run: ./extractor.exe --selftest vectors
+      - name: Provenance and checksum
+        working-directory: extractor
+        shell: bash
+        run: |
+          {
+            echo "pycoffer survival extractor - static binary (layer 3)"
+            echo "target : windows x86_64 (/MT, static CRT)"
+            echo "commit : $GITHUB_SHA"
+            echo "date : $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            cl 2>&1 | head -1 || true
+            echo "flags : /TC /W4 /WX /O2 /MT (extractor.c), /TC /O2 /MT (vendored)"
+            echo "selftest : ok (vectors/v1)"
+          } > PROVENANCE-windows.txt
+          sha256sum extractor.exe > SHA256SUMS-windows.txt
+          cat SHA256SUMS-windows.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extractor-windows
+          path: |
+            extractor/extractor.exe
+            extractor/PROVENANCE-windows.txt
+            extractor/SHA256SUMS-windows.txt
+          if-no-files-found: error
+
+  macos-universal:
+    name: macos-universal
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build (universal x86_64 + arm64, warnings-as-errors on our code)
+        working-directory: extractor
+        shell: bash
+        run: |
+          set -e
+          ARCH="-arch x86_64 -arch arm64"
+          clang -std=c99 -pedantic -Wall -Wextra -Werror -O2 $ARCH -c extractor.c
+          clang -O2 $ARCH -c tweetnacl.c zstddeclib.c
+          clang $ARCH -o extractor-macos extractor.o tweetnacl.o zstddeclib.o
+          rm -f *.o
+          lipo -info ./extractor-macos
+      - name: Self-test
+        working-directory: extractor
+        run: ./extractor-macos --selftest vectors
+      - name: Provenance and checksum
+        working-directory: extractor
+        shell: bash
+        run: |
+          {
+            echo "pycoffer survival extractor - static binary (layer 3)"
+            echo "target : macos universal (x86_64 + arm64)"
+            echo "commit : $GITHUB_SHA"
+            echo "date : $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
+            clang --version | head -1
+            echo "flags : -std=c99 -pedantic -Wall -Wextra -Werror -O2 (extractor.c), -O2 (vendored), universal"
+            echo "note : macOS cannot be fully static (libSystem); the binary needs only the OS"
+            echo "selftest : ok (vectors/v1)"
+          } > PROVENANCE-macos.txt
+          shasum -a 256 extractor-macos > SHA256SUMS-macos.txt
+          cat SHA256SUMS-macos.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: extractor-macos
+          path: |
+            extractor/extractor-macos
+            extractor/PROVENANCE-macos.txt
+            extractor/SHA256SUMS-macos.txt
+          if-no-files-found: error
+
+  release:
+    name: release-artifacts
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux-musl, windows-msvc, macos-universal]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: extractor-*
+          merge-multiple: true
+          path: dist
+      - name: Install pycoffer
+        run: python -m pip install .
+      - name: Build the pyz and package the vectors
+        run: |
+          pycoffer pyz dist
+          tar czf "dist/vectors-${GITHUB_REF_NAME}.tar.gz" \
+            -C extractor vectors FORMAT.md BUILD.txt
+      - name: Global checksums
+        working-directory: dist
+        run: |
+          sha256sum extractor-* pycoffer.pyz vectors-*.tar.gz > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+      - name: Attach to the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 \
+            || gh release create "$GITHUB_REF_NAME" \
+                 --title "$GITHUB_REF_NAME" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/* --clobber

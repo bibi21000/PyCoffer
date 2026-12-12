@@ -6,12 +6,13 @@ PYTHON:=python3
 endif
 VERSION := $(shell grep -m 1 version pyproject.toml | tr -s ' ' | tr -d '"' | tr -d "'" | cut -d' ' -f3)
 
-.PHONY: venv tests
+.PHONY: venv tests extractor
 
 clean:
 	rm -rf build extract_tar extract_tar_
 	rm -rf .pytest_cache .ruff_cache
 	rm -f pycoffer_static.bin
+	rm -f extractor/extractor extractor/extractor.exe extractor/extractor_selftest.tmp extractor/*.o
 
 venv:
 	${PYTHON} -m venv venv
@@ -76,6 +77,14 @@ benchmark:
 release:
 	-git push
 	gh release create v${VERSION}
+
+extractor:
+	${CC} -std=c99 -pedantic -Wall -Wextra -Werror -O1 -c extractor/extractor.c -o extractor/extractor.o
+	${CC} -O2 -c extractor/tweetnacl.c -o extractor/tweetnacl.o
+	${CC} -O2 -c extractor/zstddeclib.c -o extractor/zstddeclib.o
+	${CC} extractor/extractor.o extractor/tweetnacl.o extractor/zstddeclib.o -o extractor/extractor
+	./extractor/extractor --selftest extractor/vectors
+	rm -f extractor/*.o
 
 adaptaters:
 	cd docs && rm dev/adaptaters.rst
