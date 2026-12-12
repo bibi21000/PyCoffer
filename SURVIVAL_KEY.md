@@ -143,6 +143,7 @@ planned in Part 3).
 | L9 | **Exfiltration at restore time**: decrypting on the compromised machine leaks everything | Total loss | Procedure: restore on an **offline / live-USB machine only** |
 | L10 | **Master key loss**: a coffer without its key is encrypted noise | Definitive | Paper copy of the key (or 2-of-3 Shamir split, D9) |
 | L11 | **Hostile profiles file**: `~/.pycoffer-profiles.yml` runs plugin steps on load — a tampered profile on the restore machine can trigger hostile imports | Code execution at the worst moment | **Implemented**: `pycoffer profile run --read-only` refuses any step whose plugin may change the coffer (plugins declare `profile_mode`); the coffer is opened read only. The profile that built the key is checksummed on key C |
+| L12 | **Unpinned KDF profile**: the KDF profile is not stored in the encrypted files (`bank.py`, `derive()`); a passphrase-derived key can silently change with a library update — the coffer becomes unreadable with the correct passphrase | Silent, total loss | **Implemented**: the `survival` coffer type pins the KDF profile at creation and refuses to derive without it; the pin travels in the configuration and on the paper sheet (key C) |
 
 ### 2.2 Human limitations
 
@@ -232,7 +233,7 @@ SURVIVAL_KEY/
 ├── extractor-linux / -win.exe / -macos            # static binaries (convenience)
 ├── pycoffer_static.bin / .infos                   # optional Nuitka convenience
 ├── coffers/
-│   ├── identity.coffer        # bank type, rescue profile
+│   ├── identity.coffer        # survival type (CofferSurvival, D4b)
 │   ├── passwords.coffer       # password plugin
 │   └── browser.coffer         # chrome/opera plugins
 ├── MANIFEST.sha256
@@ -242,8 +243,8 @@ SURVIVAL_KEY/
 ```
 
 - The script refuses to finish if a checksum is missing or the drill fails.
-- Survival coffers must use the **rescue profile** (see D4) so layer 3 can
-  decode them.
+- Survival coffers are of the **`survival` type** (D4b) so layer 3 can decode
+  them — the type enforces the rescue profile in code.
 
 #### D3 — `pycoffer rescue-drill` (P0)
 
@@ -269,6 +270,29 @@ Run at every key update. Any failure = invalid key.
   exactly compatible with the coffers present goes on the key.
 - Golden vectors (D6) are the machine-checkable form of this contract.
 
+#### D4b — The `survival` coffer type (P1) — **implemented**
+
+The rescue profile is now a coffer type, not a convention: `CofferSurvival`
+(`pycoffer/coffers/survival.py`, entry point `cofferfile.coffer` → `survival`)
+— a `CofferStore` with the survival policy, **same bytes, same crypto, no new
+framing**. The type refuses what could make the coffer unreadable in the long
+run:
+
+- one cryptor (Nacl SecretBox) — not configurable;
+- the KDF profile is **pinned at creation** (`kdf_profile = 3`: argon2id,
+  8 passes, 512 MiB) and `derive()` refuses to run without it or with another
+  one (L12);
+- `gen_params()` always emits the pin, so every fresh survival configuration
+  carries it;
+- the legacy format is refused, even explicitly (`allow_legacy=True` raises).
+
+Deliberately rejected in the type: extra cryptos (algorithm diversity belongs
+at recipe level — nested coffers — never in the fossil layer), new framing,
+configurable options. The value of the type is that it says **no**.
+
+Tests: `tests/test_survival.py` (policy + round trips + `crypt_open` +
+configuration path).
+
 #### D5 — Yubikey plugin (P1)
 
 Derive the master key from a Yubikey secret via HMAC-SHA1 challenge-response:
@@ -293,10 +317,11 @@ Non-negotiable disciplines:
    with warnings-as-errors and run its self-test on every push — the skeleton
    is already covered, so the discipline can never become theoretical.
 3. **Golden vectors, versioned**: pycoffer generates one reference vector set
-   per format version (`vectors-v1.bin`, `vectors-v2.bin`, ...) in CI; the
-   extractor must decode **every set present on the key**. The contract is
-   not "code matches code", it is "the extractor decodes the vectors" —
-   across the whole life of the format (see 1.5).
+   per format version (`vectors-v1.bin`, `vectors-v2.bin`, ...) in CI — from
+   `survival`-type coffers only (D4b); the extractor must decode **every set
+   present on the key**. The contract is not "code matches code", it is "the
+   extractor decodes the vectors" — across the whole life of the format
+   (see 1.5).
 4. **Fuzzing once**: run AFL/libFuzzer against the extractor with corrupted
    coffers until clean — this answers the memory-safety objection instead of
    switching language.
@@ -325,6 +350,9 @@ release artifacts.
 Split the master key into 3 paper shares kept in separate places; any 2
 restore it. Protects against both loss and corruption of one share.
 
+The paper sheet (key C) also records the **pinned KDF profile** of the
+survival coffers — it is a decryption datum, like the passphrase (L12).
+
 #### D10 — Survival plugin: one-command key build (P1)
 
 Do not invent new machinery: the existing profiles system
@@ -352,11 +380,12 @@ survival-key:
       drill: true
 ```
 
-The `survival` step: downloads/caches the layer-2 runtimes (D1), copies the
-extractor + versioned vectors (D6), generates `MANIFEST.sha256` and the
-notice (D7), **copies the profile itself onto the key**, then runs the drill
-(D3) and refuses to finish silently on failure. Single command, but every
-brick stays independently testable.
+The `survival` step: downloads/caches the layer-2 runtimes (D1), creates the
+coffers with the `survival` type (D4b), copies the extractor + versioned
+vectors (D6), generates `MANIFEST.sha256` and the notice (D7), **copies the
+profile itself onto the key**, then runs the drill (D3) and refuses to finish
+silently on failure. Single command, but every brick stays independently
+testable.
 
 In rescue/drill mode the plugin only accepts read-only steps (L11) — the
 profiles engine enforces it: `run_profile(..., read_only=True)` validates the
@@ -445,7 +474,8 @@ When nothing else runs anymore:
 
 ---
 
-*Working specification — last updated after the format-evolution policy and
-the one-command survival plugin additions (three-layer architecture: portable
-runtimes, fossil C extractor, Nuitka demoted, AppImage rejected). Phase
-changes go in the Part 3 table; security audits in [AUDITS.md](AUDITS.md).*
+*Working specification — last updated after the `survival` coffer type
+(D4b, implemented) and the KDF-pinning guard (L12, implemented). Earlier
+revisions: three-layer architecture, format-evolution policy, one-command
+survival plugin, multi-compiler CI. Phase changes go in the Part 3 table;
+security audits in [AUDITS.md](AUDITS.md).*

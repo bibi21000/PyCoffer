@@ -53,6 +53,7 @@ bank = "pycoffer.coffers.bank:CofferBank"
 store = "pycoffer.coffers.store:CofferStore"
 market = "pycoffer.coffers.market:CofferMarket"
 null = "pycoffer.coffers.null:CofferNull"
+survival = "pycoffer.coffers.survival:CofferSurvival"
 
 [project.entry-points."cofferfile.plugin"]
 password = "pycoffer.plugins.password:Password"
