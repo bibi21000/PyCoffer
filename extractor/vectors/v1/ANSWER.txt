@@ -1,0 +1,25 @@
+# PyCoffer golden vectors v1
+# A survival coffer (see extractor/FORMAT.md) with known members.
+# The key is PUBLIC : this coffer protects nothing.
+# size and sha256 describe the decompressed member content.
+vector-version 1
+key e1e06c10925640037b3b0fb8e00738f29d2b6dd7eb3f27bb2c452871cdacc723
+coffer coffer.bin
+member README.txt
+size 279
+sha256 15863f2298addb145b97e26bfc199b3e410551599e5625a3ef5f8883c92b75e7
+member empty.bin
+size 0
+sha256 e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855
+member small.bin
+size 1024
+sha256 663480e6a4ddb85843f9fb3ccc04687e5c5f5826ebbcd1018dc63d4629cdb503
+member big.bin
+size 200000
+sha256 d432534d4bf5b2634e58d7c3bf99b27a3837212e4fe4ed76a5979f5fcb76a4a7
+member nested/deep/dir/file.txt
+size 2048
+sha256 ff49c3d4a654815b68eaced38081c710be7cc6373f3da9ab37aad7600865d3ab
+member zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz.bin
+size 4096
+sha256 448ca4597d4e3d1d9ddbb6f40478f23d501c6aa11048f01df465dc4ce18a9d10

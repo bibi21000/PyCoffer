@@ -113,10 +113,11 @@ gets **succeeded**:
    comparative read → only then archive the old file. Support policy: the
    reader supports the current format version and N-1.
 3. **Versioned golden vectors.** One vector set per format version
-   (`vectors-v1.bin`, `vectors-v2.bin`, ...). A survival key carries the
-   extractors for **all** format versions present among its coffers; after a
-   format change, the next rebuilt key embeds extractor v1 + v2 until every
-   coffer is migrated (see D4/D6).
+   (`vectors/v1/`, `vectors/v2/`, ... — a set is `coffer.bin` + `ANSWER.txt`,
+   plain text). A survival key carries the extractors for **all** format
+   versions present among its coffers; after a format change, the next
+   rebuilt key embeds extractor v1 + v2 until every coffer is migrated
+   (see D4/D6).
 4. **Keys are snapshots.** Each survival key pins the readers that exactly
    match its coffers (D4). Rebuilding the key after a migration is the normal
    path — never mutate coffers in place on an existing key.
@@ -227,7 +228,7 @@ SURVIVAL_KEY/
 │   ├── extractor.c
 │   ├── tweetnacl.c / tweetnacl.h
 │   ├── zstd_dec.c ...
-│   ├── vectors/               # versioned golden vector sets (v1.bin, ...)
+│   ├── vectors/               # versioned golden vector sets (v1/, v2/, ...)
 │   ├── FORMAT.md              # container format spec, plain text
 │   └── BUILD.txt              # one line: cc *.c -o extractor
 ├── extractor-linux / -win.exe / -macos            # static binaries (convenience)
@@ -316,12 +317,16 @@ Non-negotiable disciplines:
    gcc, clang, tcc, Apple clang and msvc (Windows runner) build the extractor
    with warnings-as-errors and run its self-test on every push — the skeleton
    is already covered, so the discipline can never become theoretical.
-3. **Golden vectors, versioned**: pycoffer generates one reference vector set
-   per format version (`vectors-v1.bin`, `vectors-v2.bin`, ...) in CI — from
-   `survival`-type coffers only (D4b); the extractor must decode **every set
-   present on the key**. The contract is not "code matches code", it is "the
-   extractor decodes the vectors" — across the whole life of the format
-   (see 1.5).
+3. **Golden vectors, versioned**: **implemented** — `python -m pycoffer.vectors
+   generate` (module `pycoffer/vectors.py`) writes one reference set per
+   format version as a directory `vectors/v<N>/coffer.bin` + `ANSWER.txt`,
+   from `survival`-type coffers only (D4b); set v1 is committed at
+   `extractor/vectors/v1/` and verified on every test run. Containers are
+   not byte-reproducible (random stream id and nonces): a set is verified
+   **semantically** (member names, sizes, sha256 against `ANSWER.txt`),
+   never byte-compared. The extractor must decode **every set present on
+   the key**. The contract is not "code matches code", it is "the extractor
+   decodes the vectors" — across the whole life of the format (see 1.5).
 4. **Fuzzing once**: run AFL/libFuzzer against the extractor with corrupted
    coffers until clean — this answers the memory-safety objection instead of
    switching language.
@@ -462,9 +467,10 @@ When nothing else runs anymore:
 2. Compile: `cc *.c -o extractor` (any C compiler; verified against gcc,
    clang, tcc, msvc — see `FORMAT.md`).
 3. **Trust nothing until the self-test passes:**
-   `./extractor --selftest` (runs every vector set present in `vectors/`;
-   a set failing while the matching coffers matter means: find the older
-   extractor still on the key, or rebuild from the pinned source)
+   `./extractor --selftest` (decodes every `vectors/v<N>/coffer.bin` against
+   its `ANSWER.txt`; a set failing while the matching coffers matter means:
+   find the older extractor still on the key, or rebuild from the pinned
+   source)
 4. Extract: `./extractor coffers/identity.coffer ~/restored/`
 5. If no compiler exists on the machine, try the prebuilt static binaries
    first (`extractor-linux`, `extractor-win.exe`, `extractor-macos`); if they
