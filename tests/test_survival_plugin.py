@@ -80,6 +80,45 @@ def test_build_copies_the_extractor_recipe(env):
     assert 'extract coffers/<name>.coffer' in notice
 
 
+def test_build_copies_the_runtimes(env, random_path):
+    runtimes = os.path.join(random_path, 'runtimes')
+    for name in ('runtime-linux', 'runtime-win'):
+        os.makedirs(os.path.join(runtimes, name))
+        with open(os.path.join(runtimes, name, 'RUNTIME.txt'), 'wt') as f:
+            f.write('fake runtime\n')
+    lines = Survival().build(env.target, conf=env.conf, drill=False,
+        runtimes=runtimes)
+    assert any('runtime-linux: copied (layer 2)' in line for line in lines)
+    assert os.path.isfile(os.path.join(env.target, 'runtime-linux', 'RUNTIME.txt'))
+    with open(os.path.join(env.target, 'MANIFEST.sha256')) as f:
+        assert 'runtime-linux/RUNTIME.txt' in f.read()
+    lines = Survival().build(env.target, conf=env.conf, drill=False,
+        runtimes=runtimes)
+    assert any('runtime-linux: copied (layer 2)' in line for line in lines)
+
+
+def test_build_with_empty_runtimes_dir_raises(env, random_path):
+    runtimes = os.path.join(random_path, 'runtimes')
+    os.makedirs(runtimes)
+    with pytest.raises(SurvivalError, match='no runtime-<os> directory'):
+        Survival().build(env.target, conf=env.conf, drill=False,
+            runtimes=runtimes)
+
+
+def test_build_writes_the_pyz(env):
+    lines = Survival().build(env.target, conf=env.conf, drill=False)
+    assert any('pycoffer.pyz: written (layer 2)' in line for line in lines)
+    assert os.path.isfile(os.path.join(env.target, 'pycoffer.pyz'))
+    with open(os.path.join(env.target, 'MANIFEST.sha256')) as f:
+        assert 'pycoffer.pyz' in f.read()
+
+
+def test_drill_checks_the_pyz(env):
+    Survival().build(env.target, conf=env.conf, drill=False)
+    lines = Survival().drill(env.target, conf=env.conf, layer3=False)
+    assert any('pycoffer.pyz: runs' in line for line in lines)
+
+
 def test_build_with_unknown_extractor_dir_raises(env, random_path):
     with pytest.raises(SurvivalError, match='extractor sources not found'):
         Survival().build(env.target, conf=env.conf, drill=False,

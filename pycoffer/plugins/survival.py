@@ -24,6 +24,7 @@ from typing import ClassVar
 
 from cofferfile.decorator import reify
 
+from ..runtime import PYZ_NAME, make_pyz
 from . import CliInterface, OtherPlugin, ProfileInterface
 
 log = logging.getLogger(__name__)
@@ -44,6 +45,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         'coffers': 'The list of the survival coffers to copy (default : all the survival coffers of the configuration).',
         'profiles': 'The profiles file to copy on the key (default : none).',
         'extractor': 'The directory of the layer 3 extractor sources (default : the extractor/ directory of the sources tree, see SURVIVAL_KEY.md D2).',
+        'runtimes': 'A directory holding the portable runtimes (runtime-<os> dirs, built with pycoffer runtime, default : none, see SURVIVAL_KEY.md D1).',
         'drill': 'Run the drill after the build (default : true).',
         'layer3': 'Run the layer 3 proof during the drill : compile the extractor of the key, selftest it and extract through it (default : true, see SURVIVAL_KEY.md D3).',
         'report': 'Write the dated drill report to this file (kept with the keys, never on the key).',
@@ -61,14 +63,14 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     )
 
     def profile_run(self, dry=False, target=None, conf=None, coffers=None,
-            profiles=None, extractor=None, drill=True, layer3=True,
-            report=None):
+            profiles=None, extractor=None, runtimes=None, drill=True,
+            layer3=True, report=None):
         """Build (and drill) the survival key (step of a profile)"""
         if dry is True:
             return [f'would build the survival key in {target}']
         return self.build(target, conf=conf, coffers=coffers,
-            profiles=profiles, extractor=extractor, drill=drill,
-            layer3=layer3, report=report)
+            profiles=profiles, extractor=extractor, runtimes=runtimes,
+            drill=drill, layer3=layer3, report=report)
 
     @reify
     def _imp_lib_cli(cls):
@@ -145,7 +147,8 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         return count
 
     def build(self, target, conf=None, coffers=None, profiles=None,
-            extractor=None, drill=True, layer3=True, report=None):
+            extractor=None, runtimes=None, drill=True, layer3=True,
+            report=None):
         """Build the survival key in ``target`` (the recipe of SURVIVAL_KEY.md D2).
 
         Copies the survival coffers of the configuration, the layer 3
@@ -196,6 +199,22 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                 'holds extractor.c (extractor= ...)')
         count = self._copy_extractor(src_extractor, target)
         lines.append(f'{self.EXTRACTOR_DIR}: copied (layer 3, {count} file(s))')
+        make_pyz(target)
+        lines.append(f'{PYZ_NAME}: written (layer 2)')
+        if runtimes is not None:
+            found = sorted(name for name in os.listdir(runtimes)
+                if name.startswith('runtime-')
+                and os.path.isdir(os.path.join(runtimes, name)))
+            if not found:
+                raise SurvivalError(
+                    f'no runtime-<os> directory in {runtimes} : build them '
+                    'with pycoffer runtime (SURVIVAL_KEY.md D1)')
+            for name in found:
+                dst = os.path.join(target, name)
+                if os.path.isdir(dst):
+                    shutil.rmtree(dst)
+                shutil.copytree(os.path.join(runtimes, name), dst)
+                lines.append(f'{name}: copied (layer 2)')
         self._write_notice(target, described)
         lines.append(f'{self.NOTICE}: written')
         count = self._write_manifest(target)
@@ -247,10 +266,18 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             dirs.sort()
             for fname in files:
                 rel = os.path.relpath(os.path.join(root, fname), target)
-                if rel != self.MANIFEST and rel not in listed:
-                    errors.append(f'{rel}: not listed in the manifest')
+                if rel == self.MANIFEST or rel in listed:
+                    continue
+                if '__pycache__' in rel.split(os.sep):
+                    # Derived bytecode, never a tampering signal (the run
+                    # of the pyz may create some, even with -B on old
+                    # pythons). Everything else unlisted is an error.
+                    continue
+                errors.append(f'{rel}: not listed in the manifest')
         self._drill_round_trip(errors, lines)
         self._drill_coffers(target, conf, errors, lines)
+        if not errors:
+            self._drill_pyz(target, errors, lines)
         if layer3 is True and not errors:
             self._drill_layer3(target, errors, lines)
         if report is not None:
@@ -259,6 +286,27 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         if errors:
             raise SurvivalError('drill failed :\n' + '\n'.join(errors))
         return lines
+
+    def _drill_pyz(self, target, errors, lines):
+        """The layer 2 smoke test : the pyz of the key must run"""
+        import sys
+        pyz = os.path.join(target, PYZ_NAME)
+        if not os.path.isfile(pyz):
+            errors.append(f'{PYZ_NAME}: missing')
+            return
+        try:
+            proc = subprocess.run(
+                [sys.executable, '-B', pyz, '--help'],
+                capture_output=True, text=True, timeout=300, check=False,
+                env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            errors.append(f'{PYZ_NAME}: failed to run ({type(exc).__name__}: {exc})')
+            return
+        if proc.returncode != 0:
+            detail = (proc.stderr.strip().splitlines() or ['unknown error'])[-1]
+            errors.append(f'{PYZ_NAME}: failed to run ({detail[:200]})')
+            return
+        lines.append(f'{PYZ_NAME}: runs (python {sys.version.split()[0]})')
 
     def _write_report(self, path, lines, errors):
         now = datetime.datetime.now(datetime.timezone.utc)

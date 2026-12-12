@@ -1,0 +1,218 @@
+"""The layer 2 of the survival key : portable CPython runtimes and the thin
+``pycoffer.pyz`` (see SURVIVAL_KEY.md D1 and D2).
+
+The key carries, next to the layer 3 extractor :
+
+- one ``runtime-<os>/`` directory per supported OS : a portable CPython
+  (from the python-build-standalone project, astral-sh) with the native
+  wheels installed inside (PyNaCl, zstandard, ...). The runtimes are
+  downloaded and prepared **at key build time**, on a connected machine.
+- one ``pycoffer.pyz`` : a thin zipapp (PEP 441) holding the pure Python
+  code of pycoffer only. One single file for every OS, checksummable on
+  paper, run by any of the embedded runtimes :
+
+      runtime-linux/bin/python3 pycoffer.pyz --help
+
+The native dependencies never live in the zipapp : they live with the
+runtime which knows how to load them.
+
+The runtimes are large, OS specific and hard to audit line by line : the
+``pyz`` is the opposite (small, auditable, portable). The layer 3
+extractor remains the only guarantee which survives a world without
+Python at all.
+
+"""
+__author__ = 'bibi21000 aka Sébastien GALLET'
+__email__ = 'bibi21000@gmail.com'
+
+import datetime
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tarfile
+import tempfile
+import urllib.request
+import zipfile
+
+PBS_RELEASE = '20261211'
+"""The python-build-standalone release used by default (pinned for
+reproducibility : change it explicitly to move the runtimes)."""
+
+PBS_URL = 'https://api.github.com/repos/astral-sh/python-build-standalone'
+PBS_DOWNLOAD_URL = 'https://github.com/astral-sh/python-build-standalone/releases/download'
+
+PYZ_NAME = 'pycoffer.pyz'
+PYZ_MAIN = 'from pycoffer.main import cli\ncli()\n'
+
+RUNTIMES = {
+    'linux': {
+        'asset': 'x86_64-unknown-linux-gnu',
+        'python': ('bin', 'python3'),
+    },
+    'windows': {
+        'asset': 'x86_64-pc-windows-msvc',
+        'python': ('python.exe',),
+    },
+    'macos': {
+        'asset': 'aarch64-apple-darwin',
+        'python': ('bin', 'python3'),
+    },
+}
+
+WHEELS = [
+    'cofferfile >= 1.0.1',
+    'pyzstd',
+    'filelock',
+    'click',
+    'pyperclip',
+    'pyyaml',
+    'naclfile >= 1.0.1',
+    'aesfile >= 1.0.0',
+]
+"""Installed in every runtime : the core dependencies and the cli extras
+of pyproject.toml. The native wheels (PyNaCl, zstandard, ...) come with
+them."""
+
+
+class RuntimeError_(Exception):
+    """The runtimes or the pyz can't be built."""
+
+
+def make_pyz(dest=None):
+    """Build the thin ``pycoffer.pyz`` zipapp from the installed pycoffer.
+
+    Works from the sources, an editable install or a wheel : the pure
+    Python files of the pycoffer package are zipped with a ``__main__``
+    which runs the pycoffer CLI. The ``pycoffer-<version>.dist-info`` of
+    the installation is zipped too : without it, the plugin commands and
+    the coffer types (they are entry points) would not exist inside the
+    zipapp. Returns the path of the archive.
+
+    :param dest: the directory which receives the archive (default : the
+        current directory).
+    """
+    from importlib.metadata import distribution
+
+    import pycoffer
+    if dest is None:
+        dest = os.getcwd()
+    target = os.path.join(dest, PYZ_NAME)
+    src = os.path.dirname(os.path.abspath(pycoffer.__file__))
+    with tempfile.TemporaryDirectory(prefix='pycoffer-pyz-') as tmp:
+        root = os.path.join(tmp, 'app')
+        os.makedirs(root)
+        shutil.copytree(src, os.path.join(root, 'pycoffer'),
+            ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        with open(os.path.join(root, '__main__.py'), 'wt',
+                encoding='utf-8') as f:
+            f.write(PYZ_MAIN)
+        dist = distribution('pycoffer')._path
+        if not os.path.isdir(dist):
+            raise RuntimeError_(
+                'cannot find the pycoffer dist-info : the zipapp needs it '
+                'for its entry points (plugins and coffer types)')
+        shutil.copytree(dist, os.path.join(root, os.path.basename(dist)))
+        if os.path.exists(target):
+            os.remove(target)
+        with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as zf:
+            for base, dirs, files in os.walk(root):
+                dirs.sort()
+                for fname in sorted(files):
+                    path = os.path.join(base, fname)
+                    zf.write(path, os.path.relpath(path, root))
+    return target
+
+
+def resolve_asset(platform, release=None, python_version='3.12'):
+    """The name of the install_only_stripped asset of a PBS release.
+
+    Picks the most recent **stable** CPython of ``python_version`` for the
+    platform (pre-releases a/b/rc are ignored)."""
+    spec = RUNTIMES[platform]
+    release = release or PBS_RELEASE
+    url = f'{PBS_URL}/releases/tags/{release}'
+    with urllib.request.urlopen(url, timeout=60) as f:
+        assets = json.load(f).get('assets', [])
+    wanted = [
+        a['name'] for a in assets
+        if a['name'].startswith(f'cpython-{python_version}.')
+        and f'-{spec["asset"]}-install_only_stripped.tar.gz' in a['name']
+        and not any(tag in a['name'] for tag in ('a1', 'a2', 'b1', 'b2', 'b3', 'b4', 'rc'))
+    ]
+    if not wanted:
+        raise RuntimeError_(
+            f'no cpython {python_version} runtime for {platform} '
+            f'in the release {release}')
+    return max(wanted)
+
+
+def make_runtime(platform, dest, release=None, python_version='3.12',
+        wheels=None):
+    """Download a portable CPython and prepare ``dest/runtime-<platform>``.
+
+    Downloads the ``install_only_stripped`` archive of the pinned
+    python-build-standalone release, installs the native wheels inside
+    with its own pip, and writes a provenance file (``RUNTIME.txt``).
+    Needs a network connection : the key itself stays offline.
+
+    :returns: the path of the runtime directory."""
+    spec = RUNTIMES[platform]
+    release = release or PBS_RELEASE
+    asset = resolve_asset(platform, release=release,
+        python_version=python_version)
+    url = f'{PBS_DOWNLOAD_URL}/{release}/{asset}'
+    wheels = WHEELS if wheels is None else list(wheels)
+    runtime = os.path.join(dest, f'runtime-{platform}')
+    with tempfile.TemporaryDirectory(prefix='pycoffer-runtime-') as tmp:
+        archive = os.path.join(tmp, asset)
+        with urllib.request.urlopen(url, timeout=600) as resp, \
+                open(archive, 'wb') as f:
+            shutil.copyfileobj(resp, f)
+        with tarfile.open(archive) as tf:
+            try:
+                tf.extractall(tmp, filter='data')
+            except TypeError:
+                tf.extractall(tmp)
+        extracted = os.path.join(tmp, 'python')
+        if not os.path.isdir(extracted):
+            raise RuntimeError_(f'unexpected runtime layout in {asset}')
+        if os.path.exists(runtime):
+            raise RuntimeError_(f'{runtime} already exists : remove it first')
+        shutil.move(extracted, runtime)
+    python = os.path.join(runtime, *spec['python'])
+    env = dict(os.environ, PYTHONNOUSERSITE='1')
+    for cmd in ([python, '-m', 'pip', 'install', '--upgrade', 'pip'],
+            [python, '-m', 'pip', 'install'] + wheels,
+            [python, '-s', '-c',
+             ('import cofferfile, pyzstd, filelock, click, yaml, '
+              'naclfile, aesfile, nacl')]):
+        try:
+            proc = subprocess.run(cmd, capture_output=True, text=True,
+                timeout=900, check=False, env=env)
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise RuntimeError_(
+                f'runtime {platform} preparation failed '
+                f'({type(exc).__name__}: {exc})') from None
+        if proc.returncode != 0:
+            raise RuntimeError_(
+                f'runtime {platform} preparation failed :\n'
+                + (proc.stderr.strip() or proc.stdout.strip())[-1000:])
+    with open(os.path.join(runtime, 'RUNTIME.txt'), 'wt',
+            encoding='utf-8') as f:
+        now = datetime.datetime.now(datetime.timezone.utc)
+        f.write('pycoffer portable runtime (layer 2, SURVIVAL_KEY.md D1)\n')
+        f.write(f'platform : {platform}\n')
+        f.write(f'release : python-build-standalone {release}\n')
+        f.write(f'asset : {asset}\n')
+        f.write(f'built : {now.strftime("%Y-%m-%d %H:%M:%S UTC")}\n')
+        f.write(f'python : {sys.version.split()[0]} host, '
+            f'{python_version} target\n')
+        f.write('wheels :\n')
+        f.writelines(f'- {wheel}\n' for wheel in wheels)
+        f.write('usage : <this runtime>/bin/python3 -s -B pycoffer.pyz ...\n')
+        f.write('        (-s : never load the site-packages of the host, the\n'
+                '        runtime must stay self-contained ; -B : never write\n'
+                '        bytecode, the key must stay pristine)\n')
+    return runtime

@@ -1,0 +1,78 @@
+"""Tests for the layer 2 builder : pycoffer.pyz and the runtimes (D1)
+
+"""
+import os
+import subprocess
+import sys
+import zipfile
+
+import pytest
+
+from pycoffer.runtime import RUNTIMES, make_pyz, resolve_asset
+
+
+def test_make_pyz_runs(tmp_path):
+    pyz = make_pyz(str(tmp_path))
+    assert os.path.isfile(pyz)
+    names = zipfile.ZipFile(pyz).namelist()
+    assert 'pycoffer/config.py' in names
+    assert '__main__.py' in names
+    assert not any('__pycache__' in name for name in names)
+    proc = subprocess.run([sys.executable, pyz, '--help'],
+        capture_output=True, text=True, timeout=300, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert 'Usage' in proc.stdout or 'Usage' in proc.stderr
+
+
+def test_make_pyz_overwrites(tmp_path):
+    first = make_pyz(str(tmp_path))
+    second = make_pyz(str(tmp_path))
+    assert first == second
+    assert os.path.isfile(second)
+
+
+def test_make_pyz_carries_its_entry_points(tmp_path):
+    """The plugin commands (entry points) must exist inside the zipapp,
+    even without any installed pycoffer around (the dist-info is zipped).
+    The wheels themselves live in the runtimes (see make_runtime)."""
+    pyz = make_pyz(str(tmp_path))
+    proc = subprocess.run([sys.executable, '-B', pyz, '--help'],
+        capture_output=True, text=True, timeout=300, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert 'drill' in proc.stdout + proc.stderr
+
+
+def test_runtimes_spec_covers_the_three_os():
+    assert sorted(RUNTIMES) == ['linux', 'macos', 'windows']
+    for spec in RUNTIMES.values():
+        assert spec['asset']
+        assert spec['python'][-1].startswith('python')
+
+
+def test_resolve_asset_prefers_stable_3_12():
+    name = resolve_asset('linux', python_version='3.12')
+    assert 'cpython-3.12.' in name
+    assert 'x86_64-unknown-linux-gnu' in name
+    assert 'install_only_stripped' in name
+    for tag in ('a1', 'a2', 'b1', 'rc1'):
+        assert tag not in name
+
+
+def test_resolve_asset_unknown_platform_version():
+    from pycoffer.runtime import RuntimeError_
+    with pytest.raises(RuntimeError_, match='no cpython 3.2 runtime'):
+        resolve_asset('linux', python_version='3.2')
+
+
+@pytest.mark.skipif(os.environ.get('PYCOFFER_TEST_RUNTIME') != '1',
+    reason='downloads a full CPython runtime (set PYCOFFER_TEST_RUNTIME=1)')
+def test_make_runtime_linux(tmp_path):
+    from pycoffer.runtime import make_runtime
+    runtime = make_runtime('linux', str(tmp_path))
+    python = os.path.join(runtime, *RUNTIMES['linux']['python'])
+    proc = subprocess.run([python, '--version'],
+        capture_output=True, text=True, timeout=120, check=False)
+    assert proc.returncode == 0
+    assert 'Python 3.12' in (proc.stdout + proc.stderr)
+    with open(os.path.join(runtime, 'RUNTIME.txt')) as f:
+        assert 'python-build-standalone' in f.read()
