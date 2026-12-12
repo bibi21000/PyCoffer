@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 - Add the `addresses` category to the chrome, opera and firefox plugins : the
   saved addresses and identity (autofill profiles) of the browser
 - Add Fido2 (experimental)
+- Add `AUDITS.md` : versioned security and robustness audit reports
+  (report v1.0, newest first)
+- Add edge tests for the addresses importers : hostile chromium token rows,
+  partial layouts, corrupt databases and malformed firefox json
 
 ### Changed
 
