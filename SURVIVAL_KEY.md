@@ -272,6 +272,7 @@ SURVIVAL_KEY/
 │   └── browser.coffer         # chrome/opera plugins
 ├── MANIFEST.sha256
 ├── survival-profile.yml       # copy of the profile that built the key
+├── files/                     # extra documents pinned with --files (D10)
 ├── NOTICE.md / NOTICE.pdf
 └── (volume formatted exFAT — L7)
 ```
@@ -524,18 +525,37 @@ never store them on the key or on a connected machine.
 The paper sheet (key C) also records the **pinned KDF profile** of the
 survival coffers — it is a decryption datum, like the passphrase (L12).
 
-#### D10 — Survival plugin: one-command key build (P1) — **first version implemented**
+#### D10 — Survival plugin: one-command key build (P1) — **implemented (v2)**
 
 Implemented: the `survival` plugin (`pycoffer/plugins/survival.py`, entry
 point `cofferfile.plugin` → `survival`, CLI `pycoffer.plugins.survival_cli`)
-with six commands —
+with seven commands —
 
 - **`survival build`**: copies the `survival` coffers of a configuration,
   writes `NOTICE.md` (build date, coffers, pinned KDF profile, restore
   procedure), copies the profiles file (`survival-profile.yml`), the
   extractor recipe with its vectors (D2, `-E`), the layer-2 pyz and
   runtimes (D1, `-R`), generates `MANIFEST.sha256`, writes the paper
-  sheet (D7), then drills the key (`--no-drill` to skip);
+  sheet (D7), then drills the key (`--no-drill` to skip). The key must
+  sit on a **FAT (or exFAT) filesystem** — readable on every OS, Windows,
+  macOS, Linux, live-USBs — : the build refuses anything else (or an
+  undetectable filesystem) unless `--allow-any-fs`. Extra documents can
+  be pinned on the key with `--files a.txt,dir` (copied in `files/`,
+  checksummed in the manifest); with `--build-binaries` and a C compiler
+  on the host, a ready-to-run extractor binary is built, **self-tested
+  against the golden vectors** and added to `binaries/` (the
+  OS-reinstall scenario of D6 — never shipped when its self-test fails);
+- **`survival update`**: updates an existing key: re-copies the coffers
+  of the configuration (keeping the ones no longer in it — removing
+  data from the key silently is not an update), **converts a coffer to
+  the current format when the migration tooling exists** (fail-closed
+  hook: reported and kept as is until `pycoffer migrate` lands — it
+  needs the format version in the coffer header, CofferFile
+  prerequisite), re-syncs every recipe file (extractor sources with
+  their vectors, pyz, runtimes, binaries, profiles file, `--files`),
+  rebuilds the binaries with `--build-binaries`, then rewrites the
+  notice (dated `Updated :`), the manifest, the paper sheet and drills
+  the updated key;
 - **`survival drill`**: verifies every checksum of the manifest and of
   the paper sheet, detects extra/missing files, does a round trip in a
   temporary `survival` coffer, opens every coffer known from the

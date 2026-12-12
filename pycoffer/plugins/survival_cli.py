@@ -41,17 +41,78 @@ def cli():
     type=click.Path(file_okay=False, dir_okay=True),
     help='A directory holding the prebuilt static extractor binaries '
          'from the release (convenience only).')
+@click.option('-F', '--files', default=None,
+    help='Comma separated list of extra files/directories to copy on the '
+         'key, in files/.')
+@click.option('--build-binaries', is_flag=True, default=False,
+    help='Build the extractor binaries the host can and put them on the '
+         'key (needs a C compiler).')
+@click.option('--allow-any-fs', is_flag=True, default=False,
+    help='Build even when the target filesystem is not FAT/exFAT.')
 @click.option('--no-drill', is_flag=True, default=False,
     help="Don't drill the key after the build.")
 def build(conf, target, coffers, profiles, extractor, runtimes, binaries,
-        no_drill):
+        files, build_binaries, allow_any_fs, no_drill):
     plg = Survival()
     try:
         lines = plg.build(target, conf=conf,
             coffers=[name.strip() for name in coffers.split(',')] if coffers else None,
             profiles=profiles, extractor=extractor, runtimes=runtimes,
-            binaries=binaries, drill=not no_drill)
+            binaries=binaries,
+            files=[item.strip() for item in files.split(',')] if files else None,
+            build_binaries=build_binaries, allow_fs=allow_any_fs,
+            drill=not no_drill)
     except SurvivalError as exc:
+        raise click.ClickException(str(exc)) from None
+    for line in lines:
+        click.echo(line)
+
+@cli.command(help='Update an existing survival USB key (coffers, recipes, '
+    'binaries, manifest, paper sheet).')
+@main_lib.opt_configuration
+@click.argument('target')
+@click.option('--coffers', default=None,
+    help='Comma separated list of the survival coffers to update (default : all).')
+@click.option('-P', '--profiles', default=None,
+    help='The profiles file to copy on the key.')
+@click.option('-E', '--extractor', default=None,
+    help='The directory of the layer 3 extractor sources '
+         '(default : the extractor/ directory of the sources tree).')
+@click.option('-R', '--runtimes', default=None,
+    type=click.Path(file_okay=False, dir_okay=True),
+    help='A directory holding the portable runtimes (runtime-<os> dirs, '
+         'built with pycoffer runtime).')
+@click.option('-B', '--binaries', default=None,
+    type=click.Path(file_okay=False, dir_okay=True),
+    help='A directory holding the prebuilt static extractor binaries '
+         'from the release (convenience only).')
+@click.option('-F', '--files', default=None,
+    help='Comma separated list of extra files/directories to copy on the '
+         'key, in files/.')
+@click.option('--build-binaries', is_flag=True, default=False,
+    help='Rebuild the extractor binaries the host can (needs a C compiler).')
+@click.option('--allow-any-fs', is_flag=True, default=False,
+    help='Update even when the target filesystem is not FAT/exFAT.')
+@click.option('--no-drill', is_flag=True, default=False,
+    help="Don't drill the key after the update.")
+@click.option('--no-layer3', is_flag=True, default=False,
+    help='Skip the layer 3 proof of the drill.')
+@click.option('--report', default=None,
+    help='Write the dated drill report to this file (kept with the keys).')
+def update(conf, target, coffers, profiles, extractor, runtimes, binaries,
+        files, build_binaries, allow_any_fs, no_drill, no_layer3, report):
+    plg = Survival()
+    try:
+        lines = plg.update(target, conf=conf,
+            coffers=[name.strip() for name in coffers.split(',')] if coffers else None,
+            profiles=profiles, extractor=extractor, runtimes=runtimes,
+            binaries=binaries,
+            files=[item.strip() for item in files.split(',')] if files else None,
+            build_binaries=build_binaries, allow_fs=allow_any_fs,
+            drill=not no_drill, layer3=not no_layer3, report=report)
+    except SurvivalError as exc:
+        if report is not None:
+            click.echo(f'report written to {report}')
         raise click.ClickException(str(exc)) from None
     for line in lines:
         click.echo(line)

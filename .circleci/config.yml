@@ -197,7 +197,8 @@ jobs:
             PY
             pycoffer runtime -p linux -d /tmp/survival/runtimes
             pycoffer build --conf /tmp/survival/keys/pycoffer.yml \
-              --target /tmp/survival/key --runtimes /tmp/survival/runtimes
+              --target /tmp/survival/key --runtimes /tmp/survival/runtimes \
+              --allow-any-fs  # the CI workspace is not a FAT medium
       - run:
           name: Drill the key through its embedded runtime and pyz (layer 1+2+3, dated report)
           command: |
