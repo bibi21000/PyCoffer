@@ -176,7 +176,7 @@ jobs:
             mkdir -p /tmp/survival/data/docs /tmp/survival/data/photos /tmp/survival/keys
             echo "Survival drill data" > /tmp/survival/data/docs/notes.txt
             head -c 70000 /dev/urandom > /tmp/survival/data/photos/photo.bin
-            python - <<'PY'
+            python - \<<'PY'
             import os
             import yaml
             from pycoffer.config import Config
