@@ -1,11 +1,22 @@
 # CircleCI pipeline of PyCoffer.
 #
-#   lint ──┬─> test (Python 3.9 ... 3.12, in parallel) ──> build (wheel + sdist)
-#          └─> audit (pip-audit, never blocking)
+#   lint ──┬─> test (Python 3.9 ... 3.12, in parallel) ──> build ──> (approval) ──> tag_release
+#          └─> audit (pip-audit, never blocking)               (branches, main only)
+#
+#   tag v<version> ──> lint ──> test ──> build ──> check_tag_version ──> gh_release
+#
+#   GitHub release ──> .github/workflows/python-publish.yml ──> PyPI (trusted publishing,
+#   no PyPI token needed).
 #
 # Secrets used: CODECOV_TOKEN (upload of the coverage and of the test results).
-# The publication jobs (TestPyPI / PyPI) are kept at the end of the file but are not
-# wired to any workflow: they need TWINE_USERNAME, TWINE_PASSWORD and TWINE_PROD_PASSWORD.
+# The release flow needs a context "github-release" holding GITHUB_TOKEN (a token
+# with the contents write permission on this repository) : tag_release pushes the
+# tag of the version of pyproject.toml and gh_release creates the GitHub release.
+# Everything else follows : the tag pipeline runs, creates the release, and the
+# GitHub Actions workflow publishes to PyPI via trusted publishing. The twine
+# publication jobs (TestPyPI / PyPI) are kept at the end of the file but are not
+# wired to any workflow: they need TWINE_USERNAME, TWINE_PASSWORD and
+# TWINE_PROD_PASSWORD (manual runs only).
 version: 2.1
 
 executors:
@@ -181,6 +192,59 @@ jobs:
       - store_artifacts:
           path: dist
 
+  check_tag_version:
+    description: Refuse the pipeline when the tag doesn't match the version of pyproject.toml
+    executor: python
+    steps:
+      - checkout
+      - run:
+          name: The tag must match the version of pyproject.toml
+          command: |
+            python - <<'PY'
+            import os
+            import tomllib
+
+            with open('pyproject.toml', 'rb') as f:
+                version = tomllib.load(f)['project']['version']
+            tag = os.environ['CIRCLE_TAG']
+            if tag.lstrip('v') != version:
+                raise SystemExit(
+                    f'The tag {tag} does not match the version {version} of pyproject.toml : '
+                    'tag the exact version or fix pyproject.toml.')
+            print(f'OK : the tag {tag} matches the version {version} of pyproject.toml')
+            PY
+
+  tag_release:
+    description: Tag the version of pyproject.toml and push the tag (needs the github-release context)
+    executor: python
+    steps:
+      - checkout
+      - run:
+          name: Create and push the tag of the version
+          command: |
+            VERSION=$(python -c "import tomllib; print(tomllib.load(open('pyproject.toml','rb'))['project']['version'])")
+            TAG="v$VERSION"
+            if git ls-remote --tags origin "refs/tags/$TAG" | grep -q "refs/tags/$TAG"; then
+              echo "The tag $TAG already exists : bump the version in pyproject.toml first."
+              exit 1
+            fi
+            git tag -a "$TAG" -m "pycoffer $VERSION"
+            git -c "http.extraheader=AUTHORIZATION: bearer $GITHUB_TOKEN" push origin "$TAG"
+
+  gh_release:
+    description: Create the GitHub release of the tag (needs the github-release context)
+    executor: python
+    steps:
+      - checkout
+      - run:
+          name: Create the GitHub release
+          command: |
+            curl -sS -f -X POST \
+              -H "Authorization: Bearer $GITHUB_TOKEN" \
+              -H "Accept: application/vnd.github+json" \
+              "https://api.github.com/repos/$CIRCLE_PROJECT_USERNAME/$CIRCLE_PROJECT_REPONAME/releases" \
+              -d "{\"tag_name\":\"$CIRCLE_TAG\",\"name\":\"pycoffer $CIRCLE_TAG\",\"generate_release_notes\":true}"
+
   testpypi_publish:
     executor: python
     steps:
@@ -212,16 +276,81 @@ jobs:
 workflows:
   ci:
     jobs:
-      - lint
+      - lint:
+          filters:
+            tags:
+              ignore: /.*/
       - test:
           requires: [lint]
+          filters:
+            tags:
+              ignore: /.*/
           matrix:
             parameters:
               python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
       - audit:
           requires: [lint]
+          filters:
+            tags:
+              ignore: /.*/
       - build:
           requires: [lint, test]
+          filters:
+            tags:
+              ignore: /.*/
+      - hold_release:
+          type: approval
+          requires: [build, audit]
+          filters:
+            branches:
+              only: main
+      - tag_release:
+          context: github-release
+          requires: [hold_release]
+          filters:
+            branches:
+              only: main
+
+  release:
+    jobs:
+      - lint:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v?[0-9]+\.[0-9]+\.[0-9]+.*$/
+      - test:
+          requires: [lint]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v?[0-9]+\.[0-9]+\.[0-9]+.*$/
+          matrix:
+            parameters:
+              python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+      - build:
+          requires: [lint, test]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v?[0-9]+\.[0-9]+\.[0-9]+.*$/
+      - check_tag_version:
+          requires: [build]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v?[0-9]+\.[0-9]+\.[0-9]+.*$/
+      - gh_release:
+          context: github-release
+          requires: [check_tag_version]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v?[0-9]+\.[0-9]+\.[0-9]+.*$/
 #      - testpypi_publish:
 #          requires: [build]
 #          filters:

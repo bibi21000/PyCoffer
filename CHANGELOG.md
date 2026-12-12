@@ -20,6 +20,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 ### Changed
 
 - Use yaml for configuration files instead of configparser
+- Automate the releases from CircleCI : an approval job tags the version of
+  pyproject.toml, a tag pipeline rebuilds, checks the tag and creates the
+  GitHub release, and the publication on PyPI stays on the trusted publishing
+  workflow (needs a `github-release` context holding GITHUB_TOKEN)
 
 ### Removed
 
