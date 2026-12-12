@@ -1,6 +1,9 @@
 """Tests for the layer 2 builder : pycoffer.pyz and the runtimes (D1)
 
 """
+import contextlib
+import io
+import json
 import os
 import subprocess
 import sys
@@ -8,7 +11,7 @@ import zipfile
 
 import pytest
 
-from pycoffer.runtime import RUNTIMES, make_pyz, resolve_asset
+from pycoffer.runtime import RUNTIMES, host_platform, make_pyz, resolve_asset
 
 
 def test_make_pyz_runs(tmp_path):
@@ -44,9 +47,69 @@ def test_make_pyz_carries_its_entry_points(tmp_path):
 
 def test_runtimes_spec_covers_the_three_os():
     assert sorted(RUNTIMES) == ['linux', 'macos', 'windows']
+    assert RUNTIMES['windows']['python'] == ('python.exe',)
+    assert RUNTIMES['macos']['python'] == ('bin', 'python3')
     for spec in RUNTIMES.values():
         assert spec['asset']
         assert spec['python'][-1].startswith('python')
+
+
+def test_host_platform_matches_the_runtime_keys():
+    assert host_platform() in RUNTIMES
+
+
+def test_resolve_asset_refuses_prereleases_even_on_aarch64():
+    """'rc' is a substring of 'aarch64' : the filter must be a real
+    version check, not a substring one (regression D1)."""
+    from pycoffer import runtime
+    from pycoffer.runtime import RuntimeError_ as R_err
+    assets = {'assets': [
+        {'name': 'cpython-3.12.0rc1+20261211-aarch64-apple-darwin-'
+            'install_only_stripped.tar.gz'},
+        {'name': 'cpython-3.12.0b4+20261211-aarch64-apple-darwin-'
+            'install_only_stripped.tar.gz'},
+        {'name': 'cpython-3.12.15+20261211-aarch64-apple-darwin-'
+            'install_only.tar.gz'},
+        {'name': 'cpython-3.12.16+20261211-aarch64-apple-darwin-'
+            'install_only_stripped.tar.gz'},
+    ]}
+
+    @contextlib.contextmanager
+    def fake_urlopen(url, timeout=60):
+        yield io.StringIO(json.dumps(assets))
+
+    original = runtime.urllib.request.urlopen
+    runtime.urllib.request.urlopen = fake_urlopen
+    try:
+        assert resolve_asset('macos') == (
+            'cpython-3.12.16+20261211-aarch64-apple-darwin-'
+            'install_only_stripped.tar.gz')
+        assets['assets'] = [
+            {'name': 'cpython-3.12.1a1+20261211-aarch64-apple-darwin-'
+                'install_only_stripped.tar.gz'}]
+        with pytest.raises(R_err, match='no cpython 3.12 runtime for macos'):
+            resolve_asset('macos')
+    finally:
+        runtime.urllib.request.urlopen = original
+
+
+def test_resolve_asset_windows_and_macos():
+    assert 'x86_64-pc-windows-msvc' in resolve_asset('windows')
+    assert 'aarch64-apple-darwin' in resolve_asset('macos')
+    for platform in ('windows', 'macos'):
+        assert 'install_only_stripped' in resolve_asset(platform)
+
+
+def test_make_runtime_refuses_cross_platform(tmp_path):
+    """The interpreter of the target platform cannot run on the host :
+    refuse before any download."""
+    from pycoffer.runtime import RuntimeError_ as R_err
+    from pycoffer.runtime import make_runtime
+    for platform in sorted(RUNTIMES):
+        if platform == host_platform():
+            continue
+        with pytest.raises(R_err, match=f'must be prepared on {platform}'):
+            make_runtime(platform, str(tmp_path))
 
 
 def test_resolve_asset_prefers_stable_3_12():

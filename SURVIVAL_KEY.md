@@ -234,10 +234,17 @@ Built on a connected machine, carried offline on the key:
   3.12.16 runtime, and the drill **run by the embedded runtime through
   the `.pyz`** passes entirely (manifest, round trip, pyz smoke test,
   layer 3 compile + selftest + extraction).
-
-Still to do: the windows/macos runtimes are built by the same code path
-but only linux has been exercised in CI conditions so far; `pycoffer
-check system` is replaced here by the drill itself.
+- The three platforms are consolidated: the runtime of a platform is
+  prepared **on this platform only** (`make_runtime` refuses a
+  cross-preparation with a clear message — the interpreter and its pip
+  of the target cannot run on the host) and the native workflow
+  `.github/workflows/runtime.yml` proves `runtime-macos` and
+  `runtime-windows` on their own runners: build + `pycoffer.pyz`, the
+  pyz runs through the embedded runtime with its entry points, and a
+  survival coffer round trips through it (generate → add → ls →
+  extract → diff). The asset lookup is regression-tested: a pre-release
+  filter by substring would reject every macos asset (`rc` is inside
+  `aarch64`), so the stable-version check is a real version match.
 
 #### D2 — Key recipe (P0) — **implemented** (v1; the layer 2 entries are
 optional: `pycoffer.pyz` is always written, the `runtime-*` directories

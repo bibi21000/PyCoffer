@@ -28,6 +28,7 @@ __email__ = 'bibi21000@gmail.com'
 import datetime
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -60,6 +61,18 @@ RUNTIMES = {
         'python': ('bin', 'python3'),
     },
 }
+
+HOSTS = {
+    'linux': 'linux',
+    'win32': 'windows',
+    'darwin': 'macos',
+}
+"""sys.platform of a host -> the runtime it can prepare."""
+
+
+def host_platform():
+    """The runtime platform of the host (linux, windows or macos)."""
+    return HOSTS.get(sys.platform, sys.platform)
 
 WHEELS = [
     'cofferfile >= 1.0.1',
@@ -135,12 +148,14 @@ def resolve_asset(platform, release=None, python_version='3.12'):
     url = f'{PBS_URL}/releases/tags/{release}'
     with urllib.request.urlopen(url, timeout=60) as f:
         assets = json.load(f).get('assets', [])
-    wanted = [
-        a['name'] for a in assets
-        if a['name'].startswith(f'cpython-{python_version}.')
-        and f'-{spec["asset"]}-install_only_stripped.tar.gz' in a['name']
-        and not any(tag in a['name'] for tag in ('a1', 'a2', 'b1', 'b2', 'b3', 'b4', 'rc'))
-    ]
+    stable = re.compile(
+        rf'^cpython-{re.escape(python_version)}\.\d+\+'
+        rf'.*-{re.escape(spec["asset"])}-install_only_stripped\.tar\.gz$')
+    # A stable version is only digits and dots : the letters of a
+    # pre-release (3.12.0rc1) are refused. Substring matching is not an
+    # option : 'rc' is inside 'aarch64' and would refuse every macos
+    # asset.
+    wanted = [a['name'] for a in assets if stable.match(a['name'])]
     if not wanted:
         raise RuntimeError_(
             f'no cpython {python_version} runtime for {platform} '
@@ -157,7 +172,16 @@ def make_runtime(platform, dest, release=None, python_version='3.12',
     with its own pip, and writes a provenance file (``RUNTIME.txt``).
     Needs a network connection : the key itself stays offline.
 
+    The runtime of a platform must be prepared **on this platform** : the
+    downloaded interpreter and its pip cannot run on another host.
+
     :returns: the path of the runtime directory."""
+    host = host_platform()
+    if host != platform:
+        raise RuntimeError_(
+            f'the runtime-{platform} must be prepared on {platform} '
+            f'(this host is {host}) : its interpreter and its pip '
+            'cannot run here')
     spec = RUNTIMES[platform]
     release = release or PBS_RELEASE
     asset = resolve_asset(platform, release=release,
@@ -211,7 +235,8 @@ def make_runtime(platform, dest, release=None, python_version='3.12',
             f'{python_version} target\n')
         f.write('wheels :\n')
         f.writelines(f'- {wheel}\n' for wheel in wheels)
-        f.write('usage : <this runtime>/bin/python3 -s -B pycoffer.pyz ...\n')
+        f.write(f'usage : <this runtime>{os.sep}{os.sep.join(spec["python"])} '
+            '-s -B pycoffer.pyz ...\n')
         f.write('        (-s : never load the site-packages of the host, the\n'
                 '        runtime must stay self-contained ; -B : never write\n'
                 '        bytecode, the key must stay pristine)\n')
