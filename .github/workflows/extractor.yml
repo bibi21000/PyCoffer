@@ -44,7 +44,7 @@ jobs:
           - name: windows-msvc
             os: windows-latest
             msvc: true
-            build: cl /nologo /TC /W4 /WX /c extractor.c && cl /nologo /TC /O2 /c tweetnacl.c zstddeclib.c && cl /nologo /Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
+            build: cl -nologo -TC -W4 -WX -c extractor.c && cl -nologo -TC -O2 -c tweetnacl.c zstddeclib.c && cl -nologo -Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
             run: ./extractor.exe --selftest vectors
     steps:
       - uses: actions/checkout@v4

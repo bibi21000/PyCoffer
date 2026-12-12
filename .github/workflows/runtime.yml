@@ -41,6 +41,11 @@ jobs:
       - name: Install pycoffer (host)
         run: python -m pip install -e ".[cli]"
       - name: Prepare the ${{ matrix.platform }} runtime
+        env:
+          # The api.github.com lookup of the python-build-standalone
+          # release is rate limited to 60/hour per (shared) runner IP:
+          # authenticate to get 1000/hour.
+          GITHUB_TOKEN: ${{ github.token }}
         run: pycoffer runtime -p ${{ matrix.platform }} -d runtimes
       - name: Write the pyz
         run: pycoffer pyz runtimes
