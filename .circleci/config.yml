@@ -163,6 +163,33 @@ jobs:
               --flag audit \
               --token $CODECOV_TOKEN
 
+  runtime-arm64:
+    description: The multi-machine layer 2 - prepare the aarch64 linux runtime on a native ARM runner (the host machine picks the aarch64 asset) and run the pyz through it.
+    executor:
+      name: python
+      version: "3.12"
+    resource_class: arm.medium
+    steps:
+      - checkout
+      - install:
+          extras: "cli"
+      - run:
+          name: Prepare the aarch64 runtime
+          command: |
+            pycoffer runtime -p linux -d /tmp/runtimes
+            grep -q 'machine : aarch64' /tmp/runtimes/runtime-linux-aarch64/RUNTIME.txt
+            grep -q 'aarch64-unknown-linux-gnu' /tmp/runtimes/runtime-linux-aarch64/RUNTIME.txt
+      - run:
+          name: The pyz runs through the aarch64 runtime
+          command: |
+            pycoffer pyz /tmp/runtimes
+            /tmp/runtimes/runtime-linux-aarch64/bin/python3 -s -B \
+              /tmp/runtimes/pycoffer.pyz --help | grep -q survival
+      - run:
+          name: A foreign machine is refused before any download
+          command: |
+            ! pycoffer runtime -p linux -m x86_64 -d /tmp/runtimes-foreign
+
   survival:
     description: The full survival drill - build a key with a portable runtime and the pyz (layer 2), drill it through the embedded runtime, then compile the C extractor from the copy of the key and extract the backup with it.
     executor: python
@@ -361,6 +388,11 @@ workflows:
             tags:
               ignore: /.*/
       - survival:
+          requires: [lint]
+          filters:
+            tags:
+              ignore: /.*/
+      - runtime-arm64:
           requires: [lint]
           filters:
             tags:

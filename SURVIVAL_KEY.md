@@ -212,8 +212,15 @@ Built on a connected machine, carried offline on the key:
   cli extras, PyNaCl and zstandard among them) with the runtime's own pip
   — **always with `PYTHONNOUSERSITE=1`**, so the runtime never silently
   reuses the site-packages of the host — checks the imports with `-s`,
-  and writes a provenance file `RUNTIME.txt` (release, asset, date,
-  wheels, usage line).
+  and writes a provenance file `RUNTIME.txt` (release, asset, machine,
+  date, wheels, usage line).
+- Each platform carries **two machines** (`x86_64` and `aarch64`, so ARM64
+  Windows, ARM64 Linux and Intel Macs are covered too). The asset follows
+  the machine of the host (`-m/--machine` to force it) and the runtime of
+  a foreign machine refuses to build there (its interpreter and its pip
+  cannot run). The default machine of the platform keeps the legacy
+  `runtime-<os>` name; the others are `runtime-<os>-<machine>` (x86_64
+  for linux and windows, aarch64 for macos).
 - `pycoffer pyz [DEST]` writes the thin `pycoffer.pyz` zipapp (pure
   Python only). The `pycoffer-<version>.dist-info` of the installation is
   zipped inside: without it the plugin commands and the coffer types

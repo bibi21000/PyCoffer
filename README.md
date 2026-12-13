@@ -2,6 +2,21 @@
 [![CodeQL](https://github.com/bibi21000/PyCoffer/actions/workflows/codeql.yml/badge.svg)](https://github.com/bibi21000/PyCoffer/actions/workflows/codeql.yml)
 [![codecov](https://codecov.io/gh/bibi21000/PyCoffer/graph/badge.svg?token=4124GIOJAK)](https://codecov.io/gh/bibi21000/PyCoffer)
 ![PyPI - Downloads](https://img.shields.io/pypi/dm/pycoffer)
+[![tests-windows](https://github.com/bibi21000/PyCoffer/actions/workflows/tests-windows.yml/badge.svg)](https://github.com/bibi21000/PyCoffer/actions/workflows/tests-windows.yml)
+[![tests-macos](https://github.com/bibi21000/PyCoffer/actions/workflows/tests-macos.yml/badge.svg)](https://github.com/bibi21000/PyCoffer/actions/workflows/tests-macos.yml)
+[![runtime](https://github.com/bibi21000/PyCoffer/actions/workflows/runtime.yml/badge.svg)](https://github.com/bibi21000/PyCoffer/actions/workflows/runtime.yml)
+[![extractor](https://github.com/bibi21000/PyCoffer/actions/workflows/extractor.yml/badge.svg)](https://github.com/bibi21000/PyCoffer/actions/workflows/extractor.yml)
+[![binaries](https://github.com/bibi21000/PyCoffer/actions/workflows/binaries.yml/badge.svg)](https://github.com/bibi21000/PyCoffer/actions/workflows/binaries.yml)
+
+> **Multi-OS** : the badges above are the Windows/macOS state -
+> `tests-windows` and `tests-macos` run the core pytest subset on the native
+> runners (macOS on both architectures : Apple Silicon and Intel), `runtime`
+> prepares the portable CPython runtimes (3 OS x 2 machines, including the
+> free `windows-11-arm` and `macos-15-intel` runners), `extractor` compiles
+> and self-tests the C extractor with msvc/Apple clang, and `binaries`
+> ships the static extractor binaries. The full test suite runs on Linux
+> (CircleCI badge) - details and remaining gaps in
+> [MULTIOS.md](MULTIOS.md).
 
 # PyCoffer
 

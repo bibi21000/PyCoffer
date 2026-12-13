@@ -11,7 +11,14 @@ import zipfile
 
 import pytest
 
-from pycoffer.runtime import RUNTIMES, host_platform, make_pyz, resolve_asset
+from pycoffer.runtime import (
+    RUNTIMES,
+    host_machine,
+    host_platform,
+    make_pyz,
+    resolve_asset,
+    runtime_dir,
+)
 
 
 def test_make_pyz_runs(tmp_path):
@@ -50,12 +57,41 @@ def test_runtimes_spec_covers_the_three_os():
     assert RUNTIMES['windows']['python'] == ('python.exe',)
     assert RUNTIMES['macos']['python'] == ('bin', 'python3')
     for spec in RUNTIMES.values():
-        assert spec['asset']
+        assert sorted(spec['assets']) == ['aarch64', 'x86_64']
+        assert spec['default_machine'] in spec['assets']
         assert spec['python'][-1].startswith('python')
 
 
 def test_host_platform_matches_the_runtime_keys():
     assert host_platform() in RUNTIMES
+
+
+def test_host_machine_is_normalized():
+    """AMD64 (Windows) and arm64 (macOS) map to the machine names of
+    RUNTIMES."""
+    import platform
+    assert host_machine() in ('x86_64', 'aarch64', 'unknown')
+    assert platform.machine().lower() in ('amd64', 'x86_64', 'arm64',
+        'aarch64', 'unknown') or host_machine() == platform.machine().lower()
+
+
+def test_host_machine_aliases(monkeypatch):
+    from pycoffer import runtime
+    for raw, wanted in (('AMD64', 'x86_64'), ('x86_64', 'x86_64'),
+            ('arm64', 'aarch64'), ('aarch64', 'aarch64')):
+        monkeypatch.setattr(runtime.platform, 'machine', lambda r=raw: r)
+        assert host_machine() == wanted
+
+
+def test_runtime_dir_names():
+    """The default machine keeps the legacy name, the others get the
+    machine suffix (survival build copies every runtime-* directory)."""
+    assert runtime_dir('linux') == 'runtime-linux'
+    assert runtime_dir('macos') == 'runtime-macos'
+    assert runtime_dir('windows') == 'runtime-windows'
+    assert runtime_dir('linux', 'aarch64') == 'runtime-linux-aarch64'
+    assert runtime_dir('windows', 'aarch64') == 'runtime-windows-aarch64'
+    assert runtime_dir('macos', 'x86_64') == 'runtime-macos-x86_64'
 
 
 def test_resolve_asset_refuses_prereleases_even_on_aarch64():
@@ -100,6 +136,77 @@ def test_resolve_asset_windows_and_macos():
         assert 'install_only_stripped' in resolve_asset(platform)
 
 
+def test_resolve_asset_every_platform_machine():
+    """Every platform/machine combo of RUNTIMES resolves in the pinned
+    release (kept in sync by the runtime.yml assets job)."""
+    for platform_, spec in sorted(RUNTIMES.items()):
+        for machine, asset in sorted(spec['assets'].items()):
+            name = resolve_asset(platform_, machine=machine)
+            assert asset in name, name
+            assert 'install_only_stripped' in name
+
+
+def test_resolve_asset_unknown_machine():
+    from pycoffer.runtime import RuntimeError_
+    with pytest.raises(RuntimeError_,
+            match='no runtime machine riscv64 for linux'):
+        resolve_asset('linux', machine='riscv64')
+
+
+def test_resolve_asset_picks_the_asked_machine():
+    """The asset of the asked machine only : the other machines of the
+    same release must not be picked (mocked, no network)."""
+    from pycoffer import runtime
+    assets = {'assets': [
+        {'name': 'cpython-3.12.16+20261211-aarch64-pc-windows-msvc-'
+            'install_only_stripped.tar.gz'},
+        {'name': 'cpython-3.12.16+20261211-x86_64-pc-windows-msvc-'
+            'install_only_stripped.tar.gz'},
+        {'name': 'cpython-3.13.2+20261211-aarch64-pc-windows-msvc-'
+            'install_only_stripped.tar.gz'},
+    ]}
+
+    @contextlib.contextmanager
+    def fake_github_request(url, timeout):
+        yield io.StringIO(json.dumps(assets))
+
+    original = runtime._github_request
+    runtime._github_request = fake_github_request
+    try:
+        assert resolve_asset('windows', machine='aarch64') == (
+            'cpython-3.12.16+20261211-aarch64-pc-windows-msvc-'
+            'install_only_stripped.tar.gz')
+        assert resolve_asset('windows', machine='x86_64') == (
+            'cpython-3.12.16+20261211-x86_64-pc-windows-msvc-'
+            'install_only_stripped.tar.gz')
+    finally:
+        runtime._github_request = original
+
+
+def test_resolve_asset_no_asset_for_the_machine():
+    """A machine with no stable cpython of the wanted version in the
+    release fails with a clear message (mocked, no network)."""
+    from pycoffer import runtime
+    from pycoffer.runtime import RuntimeError_ as R_err
+    assets = {'assets': [
+        {'name': 'cpython-3.13.2+20261211-x86_64-pc-windows-msvc-'
+            'install_only_stripped.tar.gz'},
+    ]}
+
+    @contextlib.contextmanager
+    def fake_github_request(url, timeout):
+        yield io.StringIO(json.dumps(assets))
+
+    original = runtime._github_request
+    runtime._github_request = fake_github_request
+    try:
+        with pytest.raises(R_err,
+                match='no cpython 3.12 runtime for windows \\(aarch64\\)'):
+            resolve_asset('windows', machine='aarch64')
+    finally:
+        runtime._github_request = original
+
+
 def test_make_runtime_refuses_cross_platform(tmp_path):
     """The interpreter of the target platform cannot run on the host :
     refuse before any download."""
@@ -110,6 +217,18 @@ def test_make_runtime_refuses_cross_platform(tmp_path):
             continue
         with pytest.raises(R_err, match=f'must be prepared on {platform}'):
             make_runtime(platform, str(tmp_path))
+
+
+def test_make_runtime_refuses_cross_machine(tmp_path):
+    """Same platform, another machine : the interpreter of a foreign
+    machine cannot run on this host either (refuse before any download)."""
+    from pycoffer.runtime import RuntimeError_ as R_err
+    from pycoffer.runtime import make_runtime
+    platform = host_platform()
+    foreign = next(name for name in RUNTIMES[platform]['assets']
+        if name != host_machine())
+    with pytest.raises(R_err, match=f'must be prepared on a {foreign}'):
+        make_runtime(platform, str(tmp_path), machine=foreign)
 
 
 def test_resolve_asset_prefers_stable_3_12():

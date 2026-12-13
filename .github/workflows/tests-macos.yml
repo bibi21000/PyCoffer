@@ -1,0 +1,43 @@
+# Core pytest subset on the native macOS runners (free standard runners on
+# this public repository). One workflow per OS : the badge of this file is
+# the "macOS" state of the tests. Both architectures are covered : Apple
+# Silicon (macos-latest) and Intel (macos-15-intel, the LAST Intel image,
+# scheduled to retire around August 2027). The FULL suite stays on
+# CircleCI : several tests need POSIX-only features (geteuid, /proc,
+# signal.SIGHUP, mode 600 asserts - see MULTIOS.md). This subset is the
+# cross-OS smoke of the coffer core, the survival contracts and the layer 2
+# builder : it is the first line of defense against a macOS-only regression.
+name: tests-macos
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  core:
+    name: pytest-core-${{ matrix.arch }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: arm64
+          - os: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pycoffer and the test dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install cofferfile@git+https://github.com/bibi21000/CofferFile fernetfile@git+https://github.com/bibi21000/FernetFile naclfile@git+https://github.com/bibi21000/NaclFile aesfile@git+https://github.com/bibi21000/AesFile tinkfile@git+https://github.com/bibi21000/TinkFile
+          python -m pip install -e ".[cli,fido,test]"
+      - name: Run the core suite on macOS (${{ matrix.arch }})
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pytest tests/test_coffer.py tests/test_store.py tests/test_bank.py tests/test_null.py tests/test_market.py tests/test_contract.py tests/test_vectors.py tests/test_runtime.py
