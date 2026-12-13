@@ -546,7 +546,14 @@ with seven commands —
   sheet (D7), then drills the key (`--no-drill` to skip). The key must
   sit on a **FAT (or exFAT) filesystem** — readable on every OS, Windows,
   macOS, Linux, live-USBs — : the build refuses anything else (or an
-  undetectable filesystem) unless `--allow-any-fs`. Extra documents can
+  undetectable filesystem) unless `--allow-any-fs`. The target (`-t`)
+  accepts a directory, a **device** (`/dev/sdb1` or its mount point), a
+  **volume label** (`CLESURVIE`, resolved through `/dev/disk/by-label`,
+  `/Volumes` or the Windows drive labels) or the generic keyword
+  **`usb`**: the plugged USB media are scanned (lsblk, diskutil,
+  GetDriveType), a mounted FAT/exFAT one is chosen automatically, the
+  user is asked when several are compatible and the build fails when
+  none is plugged, none is mounted or none is FAT. Extra documents can
   be pinned on the key with `--files a.txt,dir` (copied in `files/`,
   checksummed in the manifest); with `--build-binaries` and a C compiler
   on the host, a ready-to-run extractor binary is built, **self-tested

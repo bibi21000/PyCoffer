@@ -15,13 +15,16 @@ __email__ = 'bibi21000@gmail.com'
 import datetime
 import glob
 import hashlib
+import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import tempfile
 from typing import ClassVar
 
+import click
 from cofferfile.decorator import reify
 
 from ..runtime import PYZ_NAME, make_pyz
@@ -43,7 +46,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     """The step doesn't change the coffer : it packages it (and can run in
     the read-only mode of the profiles, see SURVIVAL_KEY.md L11)."""
     profile_params: ClassVar[dict] = {
-        'target': 'The directory of the survival key to build.',
+        'target': 'The directory of the survival key to build : a directory, a device (/dev/sdb1), a volume label or "usb" to pick the USB media automatically.',
         'conf': 'The pycoffer configuration file (default : the one of the command).',
         'coffers': 'The list of the survival coffers to copy (default : all the survival coffers of the configuration).',
         'profiles': 'The profiles file to copy on the key (default : none).',
@@ -59,6 +62,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     }
     profile_required = ('target',)
 
+    USB_KEYWORD = 'usb'
     MANIFEST = 'MANIFEST.sha256'
     NOTICE = 'NOTICE.md'
     PAPER_SUFFIX = '.paper.txt'
@@ -253,6 +257,350 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         return f'filesystem: {fstype} (cross-OS ok)'
 
     @classmethod
+    def resolve_target(cls, target):
+        """Resolve ``target`` to the directory where the key must be built.
+
+        Accepts an existing directory (returned as-is), the generic keyword
+        ``usb`` (the USB media are scanned, a compatible one is picked, the
+        user is asked when several are mounted), a device (``/dev/sdb1`` or
+        a short name like ``sdb1``, resolved through the mounted devices) or
+        a volume label (resolved through the OS label index). A plain path
+        which matches nothing is returned as-is (the directory is created by
+        the build, as before). A support name (device or label) which is not
+        mounted is an error : building on the wrong medium must not be
+        silent.
+
+        :raises SurvivalError: when ``target`` can't be resolved."""
+        if not isinstance(target, str) or not target.strip():
+            raise SurvivalError('no target given for the survival key')
+        name = target.strip()
+        if name.lower() == cls.USB_KEYWORD:
+            return cls._select_usb_target()
+        if os.path.isdir(name):
+            return name
+        mounted = cls._mount_of(name)
+        if mounted is not None:
+            return mounted
+        if os.name == 'nt':
+            if re.fullmatch(r'[A-Za-z]:', name):
+                raise SurvivalError(
+                    f'device {name!r} is not mounted : plug and mount it, '
+                    'or pass its mount point as the target')
+            if '\\' not in name and ':' not in name:
+                raise SurvivalError(
+                    f'no mounted support named {name!r} : pass a directory, '
+                    'a device (E:), a volume label or "usb"')
+        else:
+            if name.startswith('/dev/'):
+                raise SurvivalError(
+                    f'device {name!r} is not mounted : plug and mount it, '
+                    'or pass its mount point as the target')
+            if '/' not in name:
+                raise SurvivalError(
+                    f'no mounted support named {name!r} : pass a directory, '
+                    'a device (/dev/sdb1), a volume label or "usb"')
+        return name
+
+    @classmethod
+    def _mounts(cls):
+        """The mounted real block devices, as a list of dicts with the keys
+        ``source`` (device), ``mount`` (directory), ``fstype`` and ``label``."""
+        if os.name == 'nt':
+            return cls._mounts_windows()
+        if os.path.isfile('/proc/mounts'):
+            return cls._mounts_linux()
+        return cls._mounts_darwin()
+
+    @classmethod
+    def _mounts_linux(cls):
+        mounts = []
+        with open('/proc/mounts', 'r', encoding='utf-8') as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) < 3:
+                    continue
+                source = parts[0]
+                if not source.startswith('/dev/') \
+                        or source.startswith('/dev/loop'):
+                    continue
+                mnt = parts[1].replace('\\040', ' ').replace('\\011', '\t')
+                mounts.append({'source': source, 'mount': mnt,
+                    'fstype': parts[2], 'label': None})
+        return mounts
+
+    @classmethod
+    def _mounts_darwin(cls):
+        try:
+            proc = subprocess.run(['mount'], capture_output=True, text=True,
+                timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if proc.returncode != 0:
+            return []
+        mounts = []
+        for line in proc.stdout.splitlines():
+            source, _, tail = line.partition(' on ')
+            source = source.strip()
+            if not source.startswith('/dev/'):
+                continue
+            mnt, _, rest = tail.partition(' (')
+            fstype = rest.split(',', 1)[0].strip()
+            mounts.append({'source': source, 'mount': mnt,
+                'fstype': fstype or None, 'label': None})
+        return mounts
+
+    @classmethod
+    def _mounts_windows(cls):
+        try:
+            import ctypes
+        except ImportError: # pragma: no cover
+            return []
+        bitmask = ctypes.windll.kernel32.GetLogicalDrives()
+        mounts = []
+        for index in range(26):
+            if not bitmask & (1 << index):
+                continue
+            root = chr(ord('A') + index) + ':\\'
+            label, fstype = cls._windows_volume(root)
+            mounts.append({'source': root, 'mount': root,
+                'fstype': fstype, 'label': label})
+        return mounts
+
+    @staticmethod
+    def _windows_volume(root):
+        """The (label, fstype) of a Windows drive, (None, None) on failure"""
+        try:
+            import ctypes
+            name = ctypes.create_unicode_buffer(256)
+            fsbuf = ctypes.create_unicode_buffer(64)
+            ok = ctypes.windll.kernel32.GetVolumeInformationW(
+                os.path.join(root, ''), name, 256, None, None, None,
+                fsbuf, 64)
+            if not ok:
+                return None, None
+            return (name.value or None), (fsbuf.value or None)
+        except (ImportError, OSError, AttributeError):
+            return None, None
+
+    @classmethod
+    def _mount_of(cls, target):
+        """The mount point of ``target`` when it designates a device (path
+        or short name) or a volume label, None otherwise."""
+        name = target.strip()
+        if os.name == 'nt':
+            if re.fullmatch(r'[A-Za-z]:', name):
+                for mnt in cls._mounts():
+                    if mnt['mount'].upper().rstrip('\\') + '\\' \
+                            == name.upper() + '\\':
+                        return mnt['mount']
+                return None
+            for mnt in cls._mounts():
+                if mnt.get('label') and mnt['label'].lower() == name.lower():
+                    return mnt['mount']
+            return None
+        mounts = cls._mounts()
+        dev = name
+        if not dev.startswith('/dev/') and '/' not in dev:
+            dev = '/dev/' + dev
+        if dev.startswith('/dev/'):
+            for mnt in mounts:
+                if mnt['source'] == dev:
+                    return mnt['mount']
+            subs = [mnt for mnt in mounts
+                if mnt['source'].startswith(dev) and mnt['source'] != dev]
+            if len(subs) == 1:
+                return subs[0]['mount']
+            if subs:
+                return cls._choose_mount(subs)
+        return cls._mount_of_label(name)
+
+    @classmethod
+    def _mount_of_label(cls, name):
+        """The mount point of the volume labelled ``name``, None when unknown
+
+        Linux : ``/dev/disk/by-label/<name>``. macOS : ``/Volumes/<name>``."""
+        if os.path.isdir(os.path.join('/Volumes', name)):
+            return os.path.join('/Volumes', name)
+        link = os.path.join('/dev/disk/by-label', name)
+        if os.path.exists(link):
+            real = os.path.realpath(link)
+            for mnt in cls._mounts():
+                if mnt['source'] == real:
+                    return mnt['mount']
+        return None
+
+    @classmethod
+    def _usb_targets(cls):
+        """The USB/removable media plugged on the host, mounted or not, as a
+        list of dicts with the keys ``device``, ``mount`` (None when not
+        mounted), ``fstype`` and ``label``."""
+        if os.name == 'nt':
+            return cls._usb_targets_windows()
+        if os.uname().sysname == 'Darwin':
+            return cls._usb_targets_darwin()
+        return cls._usb_targets_linux()
+
+    @classmethod
+    def _usb_targets_linux(cls):
+        try:
+            proc = subprocess.run(['lsblk', '-J', '-o',
+                'NAME,TRAN,RM,FSTYPE,MOUNTPOINT,LABEL'],
+                capture_output=True, text=True, timeout=60, check=False)
+        except (OSError, subprocess.TimeoutExpired):
+            proc = None
+        data = None
+        if proc is not None and proc.returncode == 0:
+            try:
+                data = json.loads(proc.stdout)
+            except ValueError:
+                data = None
+        if data:
+            return cls._lsblk_nodes(data.get('blockdevices') or [])
+        return cls._usb_targets_sysfs()
+
+    @classmethod
+    def _lsblk_nodes(cls, nodes):
+        found = []
+        for node in nodes:
+            children = node.get('children') or []
+            if node.get('name') and (node.get('tran') == 'usb'
+                    or str(node.get('rm') or '') == '1'):
+                if children:
+                    found.extend(cls._lsblk_entry(child) for child in children)
+                else:
+                    found.append(cls._lsblk_entry(node))
+            else:
+                found.extend(cls._lsblk_nodes(children))
+        return found
+
+    @staticmethod
+    def _lsblk_entry(node):
+        mount = node.get('mountpoint')
+        if isinstance(mount, list):
+            mount = mount[0] if mount else None
+        return {'device': '/dev/' + node['name'], 'mount': mount or None,
+            'fstype': node.get('fstype') or None,
+            'label': node.get('label') or None}
+
+    @classmethod
+    def _usb_targets_sysfs(cls):
+        """Fallback without lsblk : the removable disks of /sys/block"""
+        found = []
+        for path in sorted(glob.glob('/sys/block/*')):
+            try:
+                with open(os.path.join(path, 'removable'), 'r',
+                        encoding='utf-8') as f:
+                    if f.read().strip() != '1':
+                        continue
+            except OSError:
+                continue
+            name = os.path.basename(path)
+            for mnt in cls._mounts():
+                if mnt['source'].startswith('/dev/' + name):
+                    found.append({'device': mnt['source'],
+                        'mount': mnt['mount'], 'fstype': mnt['fstype'],
+                        'label': None})
+        return found
+
+    @classmethod
+    def _usb_targets_darwin(cls):
+        found = []
+        if not os.path.isdir('/Volumes'):
+            return found
+        for name in sorted(os.listdir('/Volumes')):
+            mount = os.path.join('/Volumes', name)
+            if not os.path.isdir(mount):
+                continue
+            try:
+                proc = subprocess.run(['diskutil', 'info', '-plist', mount],
+                    capture_output=True, timeout=60, check=False)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            if proc.returncode != 0:
+                continue
+            info = cls._diskutil_plist(proc.stdout)
+            if not info or not (info.get('RemovableMedia')
+                    or info.get('Protocol') == 'USB'):
+                continue
+            found.append({'device': info.get('DeviceNode'),
+                'mount': info.get('MountPoint') or mount,
+                'fstype': info.get('FilesystemType')
+                    or info.get('FilesystemName'),
+                'label': info.get('VolumeName') or name})
+        return found
+
+    @staticmethod
+    def _diskutil_plist(output):
+        """The parsed ``diskutil info -plist`` output, None when unreadable"""
+        import plistlib
+        try:
+            info = plistlib.loads(output)
+        except (ValueError, plistlib.InvalidFileException) as exc:
+            log.debug('diskutil info output unreadable : %s', exc)
+            return None
+        return info if isinstance(info, dict) else None
+
+    @classmethod
+    def _usb_targets_windows(cls):
+        try:
+            import ctypes
+        except ImportError: # pragma: no cover
+            return []
+        found = []
+        for index in range(2, 26):
+            root = chr(ord('A') + index) + ':\\'
+            if ctypes.windll.kernel32.GetDriveTypeW(root) != 2:
+                continue
+            label, fstype = cls._windows_volume(root)
+            found.append({'device': root, 'mount': root,
+                'fstype': fstype, 'label': label})
+        return found
+
+    @classmethod
+    def _select_usb_target(cls):
+        """The mount point of the USB media to use for the key.
+
+        Only the mounted media with a FAT/exFAT filesystem are compatible.
+        Fails when no media is plugged, none is mounted or none is FAT ;
+        asks the user when several are compatible."""
+        media = cls._usb_targets()
+        mounted = [item for item in media if item.get('mount')]
+        if not media or not mounted:
+            hint = ''
+            unmounted = len(media) - len(mounted)
+            if unmounted:
+                hint = (f' ({unmounted} USB media found but not mounted)')
+            raise SurvivalError(
+                'no mounted USB media found for the survival key' + hint
+                + ' : plug the key, mount it, or pass an explicit target')
+        compatible = [item for item in mounted if item.get('fstype')
+            and item['fstype'].lower() in cls.FAT_TYPES]
+        if not compatible:
+            detail = ', '.join(
+                f"{item['mount']} ({item.get('fstype') or 'unknown fs'})"
+                for item in mounted)
+            raise SurvivalError(
+                'no compatible USB media : ' + detail + '. A survival key '
+                'must be FAT (or exFAT) to be readable on every OS : format '
+                'the medium, or pass an explicit target')
+        if len(compatible) == 1:
+            return compatible[0]['mount']
+        return cls._choose_mount(compatible)
+
+    @staticmethod
+    def _choose_mount(candidates):
+        """Ask the user which mounted medium holds the key"""
+        click.echo('Several compatible media are mounted :')
+        for index, item in enumerate(candidates, 1):
+            label = f" [{item['label']}]" if item.get('label') else ''
+            click.echo(f"  {index}. {item['mount']}{label} "
+                f"({item.get('fstype') or 'unknown fs'}, "
+                f"{item.get('device') or item.get('source')})")
+        index = click.prompt('Which one holds the survival key',
+            type=click.IntRange(1, len(candidates)))
+        return candidates[index - 1]['mount']
+
+    @classmethod
     def _build_one_binary(cls, src, out, cc, extra=()):
         """Compile the extractor with ``cc`` (None on failure)"""
         sources = sorted(glob.glob(os.path.join(src, '*.c')))
@@ -435,10 +783,14 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         :param binaries: directory of the prebuilt static extractor
             binaries (default : none, they are a convenience only).
         :returns: the list of the report lines.
+        The target is resolved by :meth:`resolve_target` : a directory, a
+        device (``/dev/sdb1``), a volume label or the keyword ``usb``.
+
         :raises SurvivalError: when the key can't be built or doesn't pass
             the drill."""
         lines = []
-        target = os.path.abspath(target)
+        target = os.path.abspath(self.resolve_target(target))
+        lines.append(f'target: {target}')
         lines.append(self._check_fat(target, allow_fs))
         if not self.survival_coffers(conf):
             raise SurvivalError(

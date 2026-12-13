@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- `survival build -t` accepts a device (`/dev/sdb1` or `sdb1`), a volume
+  label (`CLESURVIE`) or the generic keyword `usb` : the plugged USB media
+  are scanned per OS (lsblk or /sys on Linux, diskutil on macOS,
+  GetDriveType on Windows), a mounted FAT/exFAT one is picked
+  automatically, the user is asked when several are compatible and the
+  build fails (with a clear message) when none is plugged, none is
+  mounted or none is FAT
 - Add the `steam` plugin (Linux, Windows, macOS) : the Steam config and
   userdata vdf files (text, readable in the manifest) and the ssfn
   authentication tokens. The games and the Steam Cloud saves are not imported
