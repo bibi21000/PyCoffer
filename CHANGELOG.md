@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Add the `steam` plugin (Linux, Windows, macOS) : the Steam config and
+  userdata vdf files (text, readable in the manifest) and the ssfn
+  authentication tokens. The games and the Steam Cloud saves are not imported
+  (by design). The Steam build is detected from the package manifest
+- Add the `dev` plugin (Linux, Windows, macOS) : the dev environment files
+  (~/.ssh, ~/.gnupg, the tokens of the dev tools, ~/.gitconfig and the VS Code
+  user settings), named by their home-relative path, with their modes. The
+  restore command writes them back at the same place (never overwriting).
+  The private keys and the tokens stay encrypted in the coffer and out of the
+  manifest
 - Add a human readable JSON manifest (`.plugins/<plugin>.json`) in the coffer
   for every browser/mail plugin : it describes all the entries (category,
   name, dates, data) without the sensitive values and stays readable by a

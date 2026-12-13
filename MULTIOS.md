@@ -216,6 +216,60 @@ factices avec la seule stdlib et simulent la plateforme (`os.name`,
 workflows `tests-windows` et `tests-macos` en plus de la suite CircleCI : les
 chemins des 3 OS sont donc **prouvés à chaque push**.
 
+## 8. Steam et environnement dev (2026-12-13)
+
+Deux nouveaux plugins hors navigateurs, avec les mêmes mécanismes que les
+autres (manifeste JSON lisible dans le coffre, version du client, commande
+`restore` — voir FORMAT.md).
+
+### 8.1 `steam`
+
+La donnée précieuse de Steam est minuscule : les fichiers `.vdf` de
+configuration et les jetons d'authentification `ssfn*`. Les jeux
+(`steamapps`) et les saves couvertes par Steam Cloud ne sont **pas** importés
+(volontairement).
+
+| Catégorie | Contenu | Linux | Windows | macOS |
+|---|---|---|---|---|
+| `config` | `config/*.vdf` + `libraryfolders.vdf` (texte) | oui | oui | oui |
+| `ssfn` | jetons `ssfn*` de la racine Steam | oui | oui | oui |
+| `userdata` | `userdata/<id>/**/*.vdf` | oui | oui | oui |
+
+Chemins : `~/.local/share/Steam` (ou `~/.steam/steam`),
+`%PROGRAMFILES(X86)%\Steam`, `~/Library/Application Support/Steam`. Steam
+peut être installé ailleurs : passer le répertoire avec `--profile`. Version
+détectée depuis `package/steam_client_*.manifest` (best effort). Les
+contenus `.vdf` sont du texte : ils sont dans le manifeste JSON ; les jetons
+`ssfn` (binaires) n'y sont pas.
+
+### 8.2 `dev`
+
+L'environnement de développement : les fichiers qui prennent des heures à
+reconstruire. Les entrées sont nommées par leur chemin relatif au home et la
+restauration les réécrit à la même place (modes inclus, jamais
+d'écrasement).
+
+| Catégorie | Contenu | Linux | Windows | macOS |
+|---|---|---|---|---|
+| `ssh` | `~/.ssh` (clés, config, known_hosts) | oui | oui | oui |
+| `gpg` | `~/.gnupg` (sockets et verrous exclus) | oui | oui | oui |
+| `tokens` | `~/.npmrc`, `~/.pypirc`, `~/.netrc`, `~/.aws`, `~/.kube`, `~/.docker`, `~/.config/gh`, `~/.config/pip`, `~/.git-credentials` | oui | oui | oui |
+| `git` | `~/.gitconfig`, `~/.config/git` | oui | oui | oui |
+| `vscode` | `settings.json`, `keybindings.json`, `snippets`, `extensions.json` | `~/.config/Code/User` | `%APPDATA%\Code\User` | `~/Library/Application Support/Code/User` |
+
+Limites documentées : les clés privées et les tokens sont le contenu des
+entrées (chiffrés dans le coffre, jamais dans le manifeste JSON) ; les
+chemins VS Code de la plateforme source sont conservés tels quels (restaurer
+sur un autre OS les écrit au même endroit relatif — sans conséquence, à
+déplacer à la main si besoin).
+
+### 8.3 Non couverts (volontairement)
+
+- le trousseau macOS, DPAPI Windows, KWallet : chiffrés par des clés système ;
+- le registre Windows brut (`NTUSER.DAT`) : préférer un export `.reg` texte ;
+- les clients de jeux (GOG, Epic, Battle.net) : licences liées aux comptes,
+  configs minuscules — possible un jour sur le même modèle que `steam`.
+
 ## Conclusion
 
 En tant que développeur Linux-only, tu es **déjà bien couvert** : le chemin
