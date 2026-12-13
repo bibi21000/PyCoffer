@@ -1,0 +1,146 @@
+# PyCoffer Multi-OS — état des lieux
+
+> Rapport écrit depuis un poste de développement **Linux uniquement**.
+> Objectif : savoir ce qui est déjà couvert pour Windows et macOS, ce qui ne
+> l'est pas, et où se trouvent les vrais risques — sans avoir à maintenir ces
+> deux plateformes au quotidien.
+>
+> Version analysée : 0.1.4, commit `beaf5e3` (main, 2026-12-13).
+
+## TL;DR
+
+- La partie la plus critique du projet — la clé de survie (extracteur C,
+  runtimes portables CPython, `pycoffer.pyz`) — est **déjà prouvée sur les
+  runners natifs Windows et macOS** par GitHub Actions, sans aucune action de
+  ta part.
+- Tout le reste (suite de tests complète, plugins navigateurs, CLI au
+  quotidien, fido) n'est **testé que sur Linux** (CircleCI). Les branches
+  `os.name == 'nt'` / `Darwin` du code ne sont jamais exécutées par les tests.
+- Le seul workflow rouge sur `main` est `binaries`, et la cause est une
+  infrastructure Linux (musl.cc injoignable), pas Windows/macOS.
+
+## 1. Ce qui est déjà multi-OS et prouvé par la CI
+
+| Workflow | Ce qu'il prouve | Windows | macOS | Statut (2026-12-13) |
+|---|---|---|---|---|
+| `extractor.yml` | Compilation de l'extracteur avec msvc (`/W4 /WX`), Apple clang, gcc/clang/tcc Linux + selftest | ✅ | ✅ | Vert partout |
+| `binaries.yml` | Binaire statique `extractor.exe` (MSVC `/MT`, CRT statique) et `extractor-macos` (universal x86_64 + arm64), selftest + PROVENANCE + sha256 | ✅ | ✅ | Vert (le job `linux-musl` est rouge, voir §5) |
+| `runtime.yml` | `pycoffer runtime -p windows\|macos` préparé **sur le runner natif** : runtime CPython embarqué + `pycoffer.pyz` + roundtrip complet d'un coffer survival (generate → add → ls → extract) | ✅ | ✅ | Vert |
+
+C'est exactement le chemin qui compte pour la promesse « la clé se restaure
+sous Windows/macOS sans rien installer » (SURVIVAL_KEY.md, D1/D6/D8). Si tu ne
+touches pas à `pycoffer/plugins/survival.py`, `pycoffer/runtime.py` et à
+l'extracteur, ces plateformes restent couvertes automatiquement.
+
+Côté code, les adaptations nécessaires existent déjà et sont correctement
+isolées :
+
+- chemins des profils navigateurs pour `nt` et `Darwin`
+  (`pycoffer/plugins/firefox.py:78`, `chrome.py:66`, `opera.py:67`,
+  `thunderbird.py:76`) ;
+- `fsync` de répertoire impossible sous Windows (`pycoffer/__init__.py:819`) ;
+- signaux : `SIGHUP` n'existe pas sous Windows, c'est géré par
+  `getattr(signal, name, None)` (`pycoffer/__init__.py:388`) ;
+- détection FAT/exFAT sur les trois OS (`/proc/mounts`, `mount` macOS,
+  `GetVolumeInformationW` Windows — `pycoffer/plugins/survival.py:183`) ;
+- refus de préparer un runtime d'une autre plateforme que l'hôte
+  (`pycoffer/runtime.py`).
+
+## 2. Ce qui n'est prouvé QUE sur Linux
+
+- **La suite de tests complète** : CircleCI (Python 3.9 → 3.12, lint, bandit,
+  codecov, job `survival` avec drill complet) tourne dans des conteneurs
+  `cimg/python` — Linux uniquement. Les runners Windows/macOS ne prouvent que
+  le chemin survival (runtime + pyz + roundtrip), pas le reste.
+- **Les plugins navigateurs** : les branches Windows (`APPDATA`,
+  `LOCALAPPDATA`) et macOS (`~/Library/Application Support`) ne sont jamais
+  exécutées par les tests ; elles peuvent donc casser sans le savoir.
+- **fido2[pcsc]** : dépend de `libpcsclite-dev` (paquet apt installé dans
+  CircleCI). Non testé hors Linux, et absent des wheels embarquées dans les
+  runtimes (`pycoffer/runtime.py`, liste `WHEELS`).
+- **pyperclip** : nécessite `xclip` sous Linux (installé en CI) ; natif sous
+  Windows/macOS mais non testé (`pycoffer/plugins/password_cli.py:92`).
+- **Le Makefile** (`venv`, `venv_nuitka`) suppose des dépôts siblings
+  `../CofferFile`, `../NaclFile`, etc. : c'est le workflow de développement
+  Linux, rien ne prétend le contraire.
+
+## 3. Limitations connues et documentées
+
+- **Pas de nettoyage des orphelins sous Windows** : `clean_orphans` retourne 0
+  sans `fcntl` (audit P-11 dans `AUDITS.md`, documenté). Impact faible.
+- **Droits de la config non vérifiés hors POSIX** : `_check_private` retourne
+  immédiatement si `os.name != 'posix'` (`pycoffer/config.py:57`). Sous
+  Windows, personne ne vérifie que le fichier de configuration (qui contient
+  les clés en clair) n'est pas lisible par d'autres utilisateurs ; sous macOS
+  la vérification POSIX s'applique normalement.
+- **Verrouillage** : le lock de répertoire (anti-orphelins) repose sur
+  `fcntl.flock`, indisponible sous Windows ; le fallback `filelock` prend le
+  relais pour le coffer lui-même.
+- **Système de fichiers de la clé** : FAT32 plafonne à 4 GiB et NTFS est
+  read-only sous macOS → exFAT obligatoire, contrôle fail-closed implémenté
+  sur les trois OS (L7 de SURVIVAL_KEY.md).
+
+## 4. Trous de couverture à connaître
+
+- **`RUNTIMES` n'a qu'un asset par OS** (`pycoffer/runtime.py:51`) :
+  - `linux` : `x86_64-unknown-linux-gnu` uniquement — pas d'aarch64, pas de
+    musl statique (alors que D1 de SURVIVAL_KEY.md prévoit « musl-static
+    Linux ») ;
+  - `windows` : `x86_64-pc-windows-msvc` uniquement — pas d'ARM64 ;
+  - `macos` : `aarch64-apple-darwin` uniquement — **les Mac Intel ne sont pas
+    couverts** par les runtimes embarqués (l'extracteur, lui, est universal).
+- **Nuitka / `pycoffer_static.bin`** : build Linux uniquement, binaire lié à
+  la libc, rétrogradé « confort optionnel » (L2 de SURVIVAL_KEY.md). Rien à
+  faire.
+- **La suite de tests n'est pas portable telle quelle** : `os.geteuid()` est
+  évalué au paramétrage de `tests/test_robustness.py:176` (AttributeError sous
+  Windows), `/proc/<pid>/status` est lu dans `tests/test_security.py:809`
+  (Linux only). La suite ne tournerait donc pas telle quelle sous Windows sans
+  des `skipif`.
+- **La documentation ne mentionne ni Windows ni macOS** (rien dans
+  `docs/usage/` ni `docs/dev/`, exemples Linux seulement dans
+  `rescue.rst`), alors que `pyproject.toml` déclare `Operating System ::
+  OS Independent` — un peu optimiste au vu de ce qui précède.
+
+## 5. État de la CI au moment du rapport
+
+| Workflow | Dernier run sur `main` | Note |
+|---|---|---|
+| `extractor` | ✅ succès | Linux, macOS, Windows |
+| `runtime` | ✅ succès | macOS (arm64), Windows (x86_64) |
+| `binaries` | ❌ échec | Job `linux-musl` : `curl: (28) Failed to connect to musl.cc port 443` — musl.cc était injoignable. Les jobs `windows-static-crt` et `macos-universal` passent. Rien à voir avec Windows/macOS. |
+| CircleCI (tests complets) | Linux uniquement | Hors périmètre de ce rapport |
+
+## 6. Recommandations (du point de vue « je ne m'occupe pas de Windows/macOS »)
+
+1. **Réparer le job `linux-musl`** : c'est le seul rouge, c'est de la
+   plateforme Linux et ça bloque les artifacts de release (`release-artifacts`
+   dépend des trois jobs). Musl.cc est notoirement instable : basculer sur un
+   miroir, un `zig cc -target x86_64-linux-musl`, ou `musl-cross-make`.
+2. **Si tu veux être alerté d'une régression Windows/macOS sans y consacrer du
+   temps** : ajouter un job `pytest` minimal sur `windows-latest` /
+   `macos-latest` (un sous-ensemble « cœur » : coffers, safepickle, contract,
+   sans fcntl/geteuid/proc). Le coût de maintenance reste nul tant que les
+   tests non portables sont marqués.
+3. **Marquer les tests non portables** avec
+   `@pytest.mark.skipif(os.name == 'nt', ...)` (ou un marker `posix_only`
+   déclaré dans `conftest.py`) pour que la suite soit prête si un jour elle
+   tourne ailleurs.
+4. **Compléter `RUNTIMES`** si le public le justifie : asset `aarch64` Linux,
+   `x86_64-apple-darwin` pour les Mac Intel (le run 3.12 de
+   python-build-standalone fournit les deux ; le code de sélection des assets
+   gère déjà plusieurs plateformes).
+5. **Documenter la matrice réelle de support** (README ou `docs/usage/`) :
+   « testé sur Linux ; chemin survival prouvé sur Windows/macOS par CI ; le
+   reste non testé ». Cela rend le classifier `OS Independent` honnête.
+
+## Conclusion
+
+En tant que développeur Linux-only, tu es **déjà bien couvert** : le chemin
+critique multi-OS (clé de survie : extracteur, runtimes, pyz, drill) est
+prouvé automatiquement par des runners natifs à chaque push sur `main`, et les
+adaptations Windows/macOS du code noyau existent et sont isolées. Les angles
+morts réels sont la suite de tests (Linux only), les plugins navigateurs
+(branches non testées) et les runtimes portables (un seul asset/OS). Aucune
+urgence côté Windows/macOS ; le seul feu rouge actuel est l'infrastructure
+musl.cc du job `binaries` Linux.
