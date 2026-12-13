@@ -15,4 +15,5 @@ show = thunderbird.show
 delete = thunderbird.delete
 import_ = thunderbird.import_
 scan = thunderbird.scan
+restore = thunderbird.restore
 profiles = thunderbird.profiles

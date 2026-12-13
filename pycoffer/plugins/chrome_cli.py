@@ -15,4 +15,5 @@ show = chrome.show
 delete = chrome.delete
 import_ = chrome.import_
 scan = chrome.scan
+restore = chrome.restore
 profiles = chrome.profiles

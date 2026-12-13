@@ -15,4 +15,5 @@ show = vivaldi.show
 delete = vivaldi.delete
 import_ = vivaldi.import_
 scan = vivaldi.scan
+restore = vivaldi.restore
 profiles = vivaldi.profiles

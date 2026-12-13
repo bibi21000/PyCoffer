@@ -16,11 +16,14 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import datetime
+import logging
 import os
 from typing import ClassVar
 
 from . import classproperty
 from .browser import Browser, BrowserInfoPublic
+
+log = logging.getLogger(__name__)
 
 _NOT_MBOX = ('.cmeta', '.db', '.xml', '.ini', '.jpg', '.png', '.ics')
 """The suffixes of the Evolution mail files which are not mbox folders."""
@@ -98,6 +101,19 @@ class Evolution(Browser):
                 if fname.startswith('.') or fname.endswith(_NOT_MBOX):
                     continue
                 yield os.path.join(walk_root, fname)
+
+    def _mail_into_profile(self, name, content, target):
+        """Write the mbox folder in the 'mail/local' tree of an Evolution data dir"""
+        parts = [p for p in name.split('/') if p]
+        path = os.path.join(target, 'mail', 'local',
+            *(p + '.sbd' for p in parts[:-1]), parts[-1])
+        if os.path.exists(path):
+            log.warning("Not overwriting the existing folder %s", path)
+            return None
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(content)
+        return path
 
     def _import_mail(self, path, replace=True):
         """Import the mbox folder files of the Evolution mail tree"""

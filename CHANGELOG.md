@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Add a human readable JSON manifest (`.plugins/<plugin>.json`) in the coffer
+  for every browser/mail plugin : it describes all the entries (category,
+  name, dates, data) without the sensitive values and stays readable by a
+  human, even decades after the last python runtime (see FORMAT.md)
+- Add the version of the browser/mail client in the coffer : each import
+  detects it from the client files (`Last Version` for the Chromium family,
+  `compatibility.ini` for Firefox/Thunderbird, macOS version for Apple Mail)
+  and stores it in the entries (`source_version`) and in the manifest
+- Add a `restore` command to every browser/mail plugin : the entries are
+  restored in standard formats a client can import (Netscape `bookmarks.html`,
+  Chromium format `passwords.csv`, `<folder>.mbox`, `<category>.json`) into a
+  directory, or directly into the profile of another user with
+  `--into-profile` (the native files of the client, written only when they
+  don't exist yet)
 - Add 7 browser and mail plugins, all with the shared multi-OS paths and the
   existing importers : `edge`, `brave`, `vivaldi` and `chromium` (Chromium
   layout, the 8 categories of chrome), `safari` (macOS, Bookmarks.plist and

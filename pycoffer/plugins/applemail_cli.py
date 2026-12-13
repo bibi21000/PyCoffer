@@ -15,4 +15,5 @@ show = applemail.show
 delete = applemail.delete
 import_ = applemail.import_
 scan = applemail.scan
+restore = applemail.restore
 profiles = applemail.profiles

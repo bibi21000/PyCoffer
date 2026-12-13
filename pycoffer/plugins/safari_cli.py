@@ -15,4 +15,5 @@ show = safari.show
 delete = safari.delete
 import_ = safari.import_
 scan = safari.scan
+restore = safari.restore
 profiles = safari.profiles

@@ -15,4 +15,5 @@ show = edge.show
 delete = edge.delete
 import_ = edge.import_
 scan = edge.scan
+restore = edge.restore
 profiles = edge.profiles

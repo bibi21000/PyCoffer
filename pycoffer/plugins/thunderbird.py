@@ -182,6 +182,19 @@ class Thunderbird(MozillaBrowser):
                     count += self._import_mbox(full, root, replace=replace)
         return count
 
+    def _mail_into_profile(self, name, content, target):
+        """Write the mbox folder in the 'Mail/Local Folders' tree of a profile"""
+        parts = [p for p in name.split('/') if p]
+        path = os.path.join(target, 'Mail', 'Local Folders',
+            *(p + '.sbd' for p in parts[:-1]), parts[-1])
+        if os.path.exists(path):
+            log.warning("Not overwriting the existing folder %s", path)
+            return None
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(content)
+        return path
+
     def _import_mbox(self, full, base, replace=True):
         """Import one mbox file as a mail entry named from its base directory"""
         arcname = os.path.relpath(full, base)

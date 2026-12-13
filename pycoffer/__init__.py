@@ -8,6 +8,7 @@ import atexit
 import errno
 import hashlib
 import io
+import json
 import logging
 import os
 import posixpath
@@ -1186,6 +1187,16 @@ class Coffer:
         with self.file(arcname=arcname, mode='wb') as nf:
             nf.write(data)
 
+    def _write(self, data, arcinfo=None):
+        """Write data to coffer without lock (used by :meth:`plugin`)"""
+        arcinfo = self._info(arcinfo)
+        self._check_tree(arcinfo.name)
+        with self.secure_open(arcinfo.path, mode='wb', **self._secure_kwargs('wb')) as f:
+            self._register(arcinfo)
+            f.write(data)
+
+        self._stamp()
+
     def read(self, arcname=None):
         """Read data from arcname"""
         self._check_can_read()
@@ -1324,6 +1335,11 @@ class Coffer:
 
                 if plg.modified is True:
                     self._pickle_dump(plg.store_dump(), finfo)
+                    manifest = plg.manifest_data()
+                    if manifest is not None:
+                        self._write(json.dumps(manifest, ensure_ascii=False, indent=2,
+                            sort_keys=True, default=str).encode('utf-8'),
+                            arcinfo=self._info(plg.arcname + '.json'))
                     if self.auto_flush is True:
                         self._flush()
 

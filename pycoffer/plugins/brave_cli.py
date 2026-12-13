@@ -15,4 +15,5 @@ show = brave.show
 delete = brave.delete
 import_ = brave.import_
 scan = brave.scan
+restore = brave.restore
 profiles = brave.profiles

@@ -11,6 +11,7 @@ __email__ = 'bibi21000@gmail.com'
 
 import csv
 import datetime
+import html
 import json
 import logging
 import os
@@ -209,11 +210,15 @@ class Browser(FilePlugin, CliInterface, ProfileInterface):
     """A help text for each category, used by the command line."""
 
     store_classes = (BrowserInfo, BrowserInfoPublic)
+    manifest = True
+    """Write a readable JSON manifest (.plugins/<plugin>.json) in the coffer."""
 
     def __init__(self):
         super().__init__()
         self.store = {
         }
+        self.source_version = None
+        """The version of the browser/mail client of the last import (or None)"""
 
     @reify
     def _imp_lib_cli(cls):
@@ -318,9 +323,203 @@ class Browser(FilePlugin, CliInterface, ProfileInterface):
 
     def _add_entry(self, category, name, data, replace=True):
         """Add an entry with a unique name"""
+        if self.source_version:
+            data = dict(data)
+            data['source_version'] = self.source_version
         name = self._unique_name(category, name)
         self.add(self.Info(name=name, category=category, data=data,
             mtime=datetime.datetime.now()), replace=replace)
+
+    def manifest_data(self):
+        """A JSON manifest of the store : readable by a human (even in 50 years)
+
+        The sensitive and bulky values (password, mail content) are not in the
+        manifest : it describes every entry and points to the payload."""
+        entries = []
+        for (category, name), info in sorted(self.store.items()):
+            data = {k: v for k, v in info.data.items() if k not in ('password', 'content')}
+            entries.append({'category': category, 'name': name,
+                'ctime': info.ctime.isoformat(), 'mtime': info.mtime.isoformat(),
+                'owner': info.owner, 'data': data})
+        return {'plugin': self.plugin_name, 'format': 1,
+            'entries': entries}
+
+    @staticmethod
+    def _version_file(path, name):
+        """Find a version file in ``path`` (or its parent directories)
+
+        ``path`` may be the profile directory or a file inside it : the version
+        files sit in the profile or in the directory above."""
+        current = os.path.abspath(path if os.path.isdir(path) else os.path.dirname(path))
+        for _ in range(3):
+            candidate = os.path.join(current, name)
+            if os.path.isfile(candidate):
+                return candidate
+            parent = os.path.dirname(current)
+            if parent == current:
+                break
+            current = parent
+        return None
+
+    def _detect_version(self, path):
+        """The version of the client which owns ``path`` (or None)
+
+        Subclasses detect the version from their own files (Last Version,
+        compatibility.ini, ...)."""
+        return
+
+    def restore(self, category, name=None, target=None, into_profile=False):
+        """Restore entries of a category from the coffer into ``target``.
+
+        Without ``name``, every entry of the category is restored. The files
+        are written in standard formats that a browser or a mail client (of
+        any era) can import : bookmarks.html, passwords.csv, <folder>.mbox,
+        <category>.json. With ``into_profile``, ``target`` is a profile
+        directory of the client : the native files (Bookmarks, Preferences,
+        the mail folders tree, ...) are written directly, only when they
+        don't exist yet.
+
+        Returns the list of the written paths."""
+        if category not in self.categories:
+            raise ValueError(f"Unknown {self.plugin_name} category {category!r} : "
+                f"should be one of {self.categories}")
+        if not target:
+            raise ValueError("Need a target directory")
+        entries = []
+        for (cat, entry_name), info in sorted(self.store.items()):
+            if cat != category or (name is not None and entry_name != name):
+                continue
+            entries.append((entry_name, dict(info.data)))
+        if name is not None and not entries:
+            raise KeyError((category, name))
+        handler = getattr(self, f'_restore_{category}', None)
+        if handler is None:
+            handler = self._restore_json_file
+        return handler(category, entries, str(target), bool(into_profile))
+
+    def _restore_json_file(self, category, entries, target, into_profile):
+        """Restore a category as a plain JSON file (the generic writer)"""
+        os.makedirs(target, exist_ok=True)
+        path = os.path.join(target, f'{category}.json')
+        payload = {'plugin': self.plugin_name, 'category': category,
+            'entries': [{'name': name,
+                'data': {k: v for k, v in data.items() if k != 'password'}}
+                for name, data in entries]}
+        with open(path, 'w', encoding='utf-8') as f:
+            json.dump(payload, f, ensure_ascii=False, indent=2, default=str)
+        return [path]
+
+    @staticmethod
+    def _bookmarks_tree(entries):
+        """Group bookmark entries by their folder path"""
+        tree = {}
+        for name, data in entries:
+            node = tree
+            for part in [p for p in str(data.get('folder', '')).split('/') if p]:
+                node = node.setdefault(part, {})
+            node.setdefault('#urls', []).append((name, data.get('url', '')))
+        return tree
+
+    @staticmethod
+    def _bookmarks_html(tree):
+        """The Netscape bookmarks.html of a folder tree (readable by every browser)"""
+        lines = ['<!DOCTYPE NETSCAPE-Bookmark-file-1>',
+            '<META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">',
+            '<TITLE>Bookmarks</TITLE>', '<H1>Bookmarks</H1>', '<DL><p>']
+
+        def walk(node, indent):
+            for folder, sub in node.items():
+                if folder == '#urls':
+                    for name, url in sub:
+                        lines.append(f'{indent}<DT><A HREF="{html.escape(url, quote=True)}">'
+                            f'{html.escape(str(name))}</A>')
+                else:
+                    lines.append(f'{indent}<DT><H3>{html.escape(folder)}</H3>')
+                    lines.append(f'{indent}<DL><p>')
+                    walk(sub, indent + '    ')
+                    lines.append(f'{indent}</DL><p>')
+
+        walk(tree, '    ')
+        lines.append('</DL><p>')
+        return '\n'.join(lines) + '\n'
+
+    def _bookmarks_into_profile(self, target, entries):
+        """Write the native bookmarks file of the client in a profile (or None)"""
+        return
+
+    def _restore_bookmarks(self, category, entries, target, into_profile):
+        """Restore bookmarks as a Netscape bookmarks.html (+ the native file in a profile)"""
+        os.makedirs(target, exist_ok=True)
+        written = []
+        path = os.path.join(target, 'bookmarks.html')
+        with open(path, 'w', encoding='utf-8') as f:
+            f.write(self._bookmarks_html(self._bookmarks_tree(entries)))
+        written.append(path)
+        if into_profile:
+            native = self._bookmarks_into_profile(target, entries)
+            if native is not None:
+                written.append(native)
+        return written
+
+    def _restore_passwords(self, category, entries, target, into_profile):
+        """Restore passwords as a Chromium format CSV (name,url,username,password,note)
+
+        The passwords of a client can't be written in its profile (they are
+        encrypted with the keys of the system) : the CSV is the format that
+        every browser can import."""
+        os.makedirs(target, exist_ok=True)
+        path = os.path.join(target, 'passwords.csv')
+        with open(path, 'w', encoding='utf-8', newline='') as f:
+            writer = csv.writer(f)
+            writer.writerow(('name', 'url', 'username', 'password', 'note'))
+            for name, data in entries:
+                writer.writerow((name, data.get('url', ''), data.get('username', ''),
+                    data.get('password', ''), data.get('note', '')))
+        os.chmod(path, 0o600)
+        return [path]
+
+    def _mail_into_profile(self, name, content, target):
+        """Write a mail folder in the native tree of the client (or None)
+
+        Overridden by the mail plugins (Thunderbird, Evolution, Apple Mail)."""
+        return
+
+    def _restore_mail(self, category, entries, target, into_profile):
+        """Restore mail folders as mbox files (+ the native tree in a profile)"""
+        written = []
+        os.makedirs(target, exist_ok=True)
+        for name, data in entries:
+            content = data.get('content')
+            if content is None:
+                log.warning("No content in mail entry %r : skipped", name)
+                continue
+            if into_profile:
+                # The native writer decides (an existing folder is never
+                # overwritten) : no export file is written in a profile
+                native = self._mail_into_profile(name, content, target)
+                if native is not None:
+                    written.append(native)
+                continue
+            parts = [p for p in name.split('/') if p not in ('', '.', '..')]
+            path = os.path.join(target, *parts[:-1], parts[-1] + '.mbox')
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, 'wb') as f:
+                f.write(content)
+            written.append(path)
+        return written
+
+    def _preferences_into_profile(self, target, data):
+        """Write the native preferences file of the client in a profile (or None)"""
+        return
+
+    def _restore_preferences(self, category, entries, target, into_profile):
+        """Restore the preferences as JSON (+ the native file in a profile)"""
+        written = self._restore_json_file(category, entries, target, into_profile)
+        if into_profile and entries:
+            native = self._preferences_into_profile(target, entries[0][1])
+            if native is not None:
+                written.append(native)
+        return written
 
     @classmethod
     def _open_sqlite(cls, path, queries):
@@ -356,6 +555,7 @@ class Browser(FilePlugin, CliInterface, ProfileInterface):
         path = str(path)
         if not os.path.exists(path):
             raise FileNotFoundError(path)
+        self.source_version = self._detect_version(path)
         handler = getattr(self, f'_import_{category}')
         return handler(path, replace=replace)
 
@@ -664,6 +864,15 @@ class ChromiumBrowser(Browser):
         self._add_entry('preferences', 'preferences', data, replace=replace)
         return 1
 
+    def _detect_version(self, path):
+        """The browser version from the 'Last Version' file of its user data dir"""
+        last = self._version_file(path, 'Last Version')
+        if last is None:
+            return None
+        with open(last, encoding='utf-8', errors='replace') as f:
+            version = f.readline().strip()
+        return f'{type(self).__name__} {version}' if version else None
+
     def _import_extensions(self, path, replace=True):
         """Import the list of extensions from the profile 'Extensions' directory"""
         count = 0
@@ -698,6 +907,47 @@ class ChromiumBrowser(Browser):
 class ChromiumProfileBrowser(ChromiumBrowser):
     """A Chromium browser whose profiles are the Default and Profile N
     directories of its base dir (Chrome, Edge, Brave, Vivaldi, Chromium)"""
+
+    def _bookmarks_into_profile(self, target, entries):
+        """Write the Bookmarks JSON file of the profile (only if missing)"""
+        native = os.path.join(target, 'Bookmarks')
+        if os.path.exists(native):
+            log.warning("Not overwriting the existing %s : use bookmarks.html", mask_name(native))
+            return None
+        tree = self._bookmarks_tree(entries)
+        if list(tree.keys()) == ['Bookmarks bar'] and isinstance(tree['Bookmarks bar'], dict):
+            tree = tree['Bookmarks bar']
+
+        def folder(node):
+            return {'children': [node_child(child) for child in node.get('#urls', [])]
+                + [folder_child(name, sub) for name, sub in node.items() if name != '#urls'],
+                'type': 'folder'}
+
+        def node_child(item):
+            return {'name': item[0], 'url': item[1], 'type': 'url'}
+
+        def folder_child(name, sub):
+            node = folder(sub)
+            node['name'] = name
+            return node
+
+        data = {'roots': {'bookmark_bar': folder(tree),
+                'other': {'children': [], 'name': 'Other', 'type': 'folder'},
+                'synced': {'children': [], 'name': 'Mobile bookmarks', 'type': 'folder'}},
+            'version': 1}
+        with open(native, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return native
+
+    def _preferences_into_profile(self, target, data):
+        """Write the Preferences JSON file of the profile (only if missing)"""
+        native = os.path.join(target, 'Preferences')
+        if os.path.exists(native):
+            log.warning("Not overwriting the existing %s", mask_name(native))
+            return None
+        with open(native, 'w', encoding='utf-8') as f:
+            json.dump(data, f, ensure_ascii=False, indent=2)
+        return native
 
     def default_profile(self):
         """Return the path of the default profile for this platform (or None)"""
@@ -823,6 +1073,27 @@ def build_cli(plugin_cls, plugin_name):
                 count = plg.import_file(category, path, replace=replace)
                 print(f'{category}: imported {count} entries from {path}')
 
+    @browser.command(help=f'Restore {plugin_name} entries from coffer into a directory, '
+        'in standard formats a browser/mail client can import (bookmarks.html, '
+        'passwords.csv, <folder>.mbox, <category>.json). With --into-profile, the '
+        'native files of the client are written directly into the target profile, '
+        'only when they do not exist yet (an existing file is never overwritten).')
+    @main_lib.opt_configuration
+    @main_lib.opt_coffer
+    @click.option('--category', type=click.Choice(cats), required=True,
+        help='Category to restore.')
+    @click.option('--name', default=None,
+        help='Name of the entry to restore (default : every entry of the category).')
+    @click.option('--to', 'target', required=True, type=click.Path(file_okay=False),
+        help='The target directory (the profile directory with --into-profile).')
+    @click.option('--into-profile', is_flag=True, default=False,
+        help='The target is a profile of the client : write its native files (only if missing).')
+    def restore(conf, coffer, category, name, target, into_profile):
+        with main_lib.open_coffer(conf, coffer, 'r') as ff, ff.plugin(plugin_name) as plg:
+            for path in plg.restore(category, name=name, target=target,
+                into_profile=into_profile):
+                print('Restored', path)
+
     @browser.command(name='profiles', help=f'List the {plugin_name} profiles of the current user. '
         'The default one is marked, with the name shown by the browser (and the '
         'signed-in account) to identify them.')
@@ -848,6 +1119,7 @@ def build_cli(plugin_cls, plugin_name):
     browser.delete = delete
     browser.import_ = import_
     browser.scan = scan
+    browser.restore = restore
     browser.profiles = profiles_cmd
 
     @click.group()

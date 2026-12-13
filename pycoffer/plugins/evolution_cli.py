@@ -15,4 +15,5 @@ show = evolution.show
 delete = evolution.delete
 import_ = evolution.import_
 scan = evolution.scan
+restore = evolution.restore
 profiles = evolution.profiles

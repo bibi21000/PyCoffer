@@ -20,11 +20,15 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import datetime
+import logging
 import os
+import plistlib
 from typing import ClassVar
 
 from . import classproperty
 from .browser import Browser, BrowserInfoPublic
+
+log = logging.getLogger(__name__)
 
 
 class AppleMailInfoPublic(BrowserInfoPublic):
@@ -144,6 +148,28 @@ class AppleMail(Browser):
                  os.path.getmtime(messages_dir), tz=datetime.timezone.utc),
              'content': content}, replace=replace)
         return 1
+
+    def _detect_version(self, path):
+        """The version of Apple Mail follows the version of macOS"""
+        sysver = '/System/Library/CoreServices/SystemVersion.plist'
+        if not os.path.isfile(sysver):
+            return None
+        with open(sysver, 'rb') as f:
+            data = plistlib.load(f)
+        version = data.get('ProductVersion')
+        return f'Apple Mail (macOS {version})' if version else None
+
+    def _mail_into_profile(self, name, content, target):
+        """Write the mailbox in the '<name>.mbox/mbox' layout of a Mail directory"""
+        parts = [p for p in name.split('/') if p]
+        path = os.path.join(target, *parts[:-1], parts[-1] + '.mbox', 'mbox')
+        if os.path.exists(path):
+            log.warning("Not overwriting the existing mailbox %s", path)
+            return None
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, 'wb') as f:
+            f.write(content)
+        return path
 
     def _import_mbox(self, full, arcname, replace=True):
         """Import one mbox file as a mail entry named from its mailbox"""
