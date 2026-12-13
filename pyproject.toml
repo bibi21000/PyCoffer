@@ -12,7 +12,11 @@ maintainers = [
 ]
 packages = ["pycoffer"]
 dependencies = [
+  "click",
   "cofferfile >= 1.0.1",
+  "naclfile >= 1.0.1",
+  "aesfile >= 1.0.0",
+  "pyyaml",
   "pyzstd",
   "filelock",
   "importlib_metadata; python_version < '3.10'",
@@ -58,9 +62,18 @@ survival = "pycoffer.coffers.survival:CofferSurvival"
 [project.entry-points."cofferfile.plugin"]
 password = "pycoffer.plugins.password:Password"
 chrome = "pycoffer.plugins.chrome:Chrome"
+edge = "pycoffer.plugins.edge:Edge"
+brave = "pycoffer.plugins.brave:Brave"
+vivaldi = "pycoffer.plugins.vivaldi:Vivaldi"
+chromium = "pycoffer.plugins.chromium:Chromium"
+safari = "pycoffer.plugins.safari:Safari"
 opera = "pycoffer.plugins.opera:Opera"
 firefox = "pycoffer.plugins.firefox:Firefox"
 thunderbird = "pycoffer.plugins.thunderbird:Thunderbird"
+applemail = "pycoffer.plugins.applemail:AppleMail"
+evolution = "pycoffer.plugins.evolution:Evolution"
+steam = "pycoffer.plugins.steam:Steam"
+dev = "pycoffer.plugins.dev:Dev"
 crypt = "pycoffer.plugins.crypt:Crypt"
 rsync = "pycoffer.plugins.rsync:Rsync"
 survival = "pycoffer.plugins.survival:Survival"

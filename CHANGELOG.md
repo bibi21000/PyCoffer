@@ -9,6 +9,53 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Add the install scripts for the three OS (scripts/install-linux.sh,
+  scripts/install-macos.sh, scripts/install-windows.ps1) : a user virtual
+  environment, the install from pip and the command on the PATH. Add the
+  survival profiles per OS (profiles/survival-linux.yml,
+  survival-macos.yml, survival-windows.yml : an import profile and the
+  survival-key profile) and the QUICKGUIDE.md (install, profiles, the
+  survival shortcut, the recovery tomorrow and in 2075)
+- `survival build -t` accepts a device (`/dev/sdb1` or `sdb1`), a volume
+  label (`CLESURVIE`) or the generic keyword `usb` : the plugged USB media
+  are scanned per OS (lsblk or /sys on Linux, diskutil on macOS,
+  GetDriveType on Windows), a mounted FAT/exFAT one is picked
+  automatically, the user is asked when several are compatible and the
+  build fails (with a clear message) when none is plugged, none is
+  mounted or none is FAT
+- Add the `steam` plugin (Linux, Windows, macOS) : the Steam config and
+  userdata vdf files (text, readable in the manifest) and the ssfn
+  authentication tokens. The games and the Steam Cloud saves are not imported
+  (by design). The Steam build is detected from the package manifest
+- Add the `dev` plugin (Linux, Windows, macOS) : the dev environment files
+  (~/.ssh, ~/.gnupg, the tokens of the dev tools, ~/.gitconfig and the VS Code
+  user settings), named by their home-relative path, with their modes. The
+  restore command writes them back at the same place (never overwriting).
+  The private keys and the tokens stay encrypted in the coffer and out of the
+  manifest
+- Add a human readable JSON manifest (`.plugins/<plugin>.json`) in the coffer
+  for every browser/mail plugin : it describes all the entries (category,
+  name, dates, data) without the sensitive values and stays readable by a
+  human, even decades after the last python runtime (see FORMAT.md)
+- Add the version of the browser/mail client in the coffer : each import
+  detects it from the client files (`Last Version` for the Chromium family,
+  `compatibility.ini` for Firefox/Thunderbird, macOS version for Apple Mail)
+  and stores it in the entries (`source_version`) and in the manifest
+- Add a `restore` command to every browser/mail plugin : the entries are
+  restored in standard formats a client can import (Netscape `bookmarks.html`,
+  Chromium format `passwords.csv`, `<folder>.mbox`, `<category>.json`) into a
+  directory, or directly into the profile of another user with
+  `--into-profile` (the native files of the client, written only when they
+  don't exist yet)
+- Add 7 browser and mail plugins, all with the shared multi-OS paths and the
+  existing importers : `edge`, `brave`, `vivaldi` and `chromium` (Chromium
+  layout, the 8 categories of chrome), `safari` (macOS, Bookmarks.plist and
+  History.db, passwords stay in the Keychain), `applemail` (macOS, the mbox
+  files of the local mailboxes and the IMAP offline caches, the individual
+  `.eml` files being reconstructed as mbox entries) and `evolution` (Linux, the
+  mbox folders of the accounts). The plugin tests (existing ones included) run on the
+  `tests-windows` and `tests-macos` workflows : the paths of the 3 platforms
+  are proven at each push (see MULTIOS.md, §7)
 - Multi-machine portable runtimes : `RUNTIMES` carries an `x86_64` and an
   `aarch64` asset per platform (ARM64 Windows, ARM64 Linux and Intel Macs
   included). The asset follows the machine of the host (`pycoffer runtime
@@ -48,6 +95,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Fixed
 
+- Declare every dependency of the pip package (the published release only
+  pulled `pyzstd` and `filelock` : `click`, `cofferfile`, `naclfile`,
+  `aesfile` and `pyyaml` were missing, so `pip install pycoffer` produced a
+  broken install)
 - Rebuild (and lock again) the clear directory when something outside of the
   process removes it while the coffer is opening (a cleaner of a shared
   tmpfs like `/dev/shm` on a CI runner, ...) : the members are extracted

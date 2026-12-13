@@ -15,4 +15,5 @@ show = firefox.show
 delete = firefox.delete
 import_ = firefox.import_
 scan = firefox.scan
+restore = firefox.restore
 profiles = firefox.profiles

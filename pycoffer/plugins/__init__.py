@@ -194,6 +194,9 @@ class FilePlugin(Plugin):
     :mod:`pycoffer.safepickle`) : only builtin types, ``datetime`` and these
     classes (and :class:`PluginInfo`) can be loaded. A class which is not
     declared here can be dumped but is refused when loading."""
+    manifest = False
+    """Write a human readable JSON manifest (``<arcname>.json``) in the coffer
+    next to the pickle store, each time the store changes."""
 
     def __init__(self):
         self._modified = False
@@ -212,6 +215,13 @@ class FilePlugin(Plugin):
 
     def store_load(self, data):
         self._modified = False
+
+    def manifest_data(self):
+        """Return the (JSON serializable) manifest of the store, or None
+
+        The manifest is stored in the coffer as a plain JSON file : it stays
+        readable by a human, even decades after the last python runtime."""
+        return
 
 class CliInterface:
     """The CLI plugin interfacce

@@ -1,0 +1,40 @@
+# PyCoffer profiles for Windows.
+#
+# Copy this file to %USERPROFILE%\.pycoffer-profiles.yml and adapt it
+# (see QUICKGUIDE.md). Run a profile with :  pycoffer profile run <name>
+# (add --dry to preview).
+#
+# The profiles file holds no secret : it only says WHAT is saved. The
+# decryption keys live in %USERPROFILE%\.pycofferrc (mode 600) - keep a
+# copy of that file (or of the keys) on another medium, never on the
+# survival key.
+
+# The daily import : browser, mail client, dev tools and documents.
+import:
+  description: Import the data of the browser, the mail client, the dev tools and the documents
+  steps:
+    - plugin: edge          # your browser : edge, chrome, firefox, brave, vivaldi, chromium or opera
+      categories: [bookmarks, history, autofill, passwords]
+      # passwords can't be read from the profile : export a CSV from the
+      # browser and point to it, otherwise the step reports 'not available' :
+      # passwords: C:\Users\you\Documents\edge-passwords.csv
+    - plugin: thunderbird   # remove if you don't use Thunderbird
+    - plugin: dev           # ssh, gpg, tokens, git and VS Code
+    - plugin: rsync
+      source: C:\Users\you\Documents   # put your real user directory here
+      target: documents
+
+# The survival key : plug a FAT32/exFAT USB media and run
+#   pycoffer profile run survival-key
+survival-key:
+  description: Build (and drill) the survival USB key
+  steps:
+    - plugin: survival
+      target: usb           # pick a mounted FAT/exFAT USB media automatically
+                            # also accepted : a directory (E:\ or E:\KEY),
+                            # a drive (E:) or a volume label
+      drill: true           # verify the key right after the build (keep it)
+      # layer3: false       # uncomment on a host without a C compiler
+      # profiles: C:\Users\you\.pycoffer-profiles.yml  # copy the profiles on the key
+      # files: C:\Users\you\Documents  # extra documents pinned on the key, in files/
+      # report: C:\Users\you\Documents\survival-reports\drill.txt  # dated drill report, off the key

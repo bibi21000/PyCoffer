@@ -125,6 +125,28 @@ class MozillaBrowser(Browser):
                         'email': ''}
         return {'name': '', 'email': ''}
 
+    def _detect_version(self, path):
+        """The product version from the compatibility.ini file of the profile"""
+        ini = self._version_file(path, 'compatibility.ini')
+        if ini is None:
+            return None
+        with open(ini, encoding='utf-8', errors='replace') as f:
+            for line in f:
+                if line.startswith('LastVersion='):
+                    version = line.split('=', 1)[1].strip().split('_')[0]
+                    return f'{type(self).__name__} {version}' if version else None
+        return None
+
+    def _preferences_into_profile(self, target, data):
+        """Write a prefs.js file in the profile (only if missing)"""
+        native = os.path.join(target, 'prefs.js')
+        if os.path.exists(native):
+            log.warning("Not overwriting the existing %s", native)
+            return None
+        with open(native, 'w', encoding='utf-8') as f:
+            f.writelines(f'user_pref("{key}", {json.dumps(value)});\n' for key, value in sorted(data.items()))
+        return native
+
     def _import_preferences(self, path, replace=True):
         """Import preferences from a prefs.js file"""
         data = {}

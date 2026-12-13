@@ -595,3 +595,155 @@ def test_cli_update(env):
         ['--conf', env.conf, '--allow-any-fs', env.target + 'nothere'])
     assert result.exit_code != 0
     assert 'build the key first' in result.output
+
+
+def _usb_medium(mount=None, fstype='vfat', device='/dev/sdb1', label='KEY'):
+    return {'device': device, 'mount': mount, 'fstype': fstype, 'label': label}
+
+
+def _patch_usb(monkeypatch, media):
+    monkeypatch.setattr(Survival, '_usb_targets',
+        classmethod(lambda cls: media))
+
+
+def _patch_mounts(monkeypatch, mounts):
+    monkeypatch.setattr(Survival, '_mounts', classmethod(lambda cls: mounts))
+
+
+def test_resolve_target_keeps_directories_and_plain_paths(env):
+    assert Survival.resolve_target(env.target) == env.target
+    os.makedirs(env.target)
+    assert Survival.resolve_target(env.target) == env.target
+
+
+def test_resolve_target_is_case_insensitive_for_usb(monkeypatch):
+    _patch_usb(monkeypatch, [_usb_medium('/media/key')])
+    assert Survival.resolve_target('USB') == '/media/key'
+    assert Survival.resolve_target('Usb') == '/media/key'
+
+
+def test_resolve_target_fails_without_usb_media(monkeypatch):
+    _patch_usb(monkeypatch, [])
+    with pytest.raises(SurvivalError, match='no mounted USB media'):
+        Survival.resolve_target('usb')
+
+
+def test_resolve_target_fails_with_unmounted_usb_only(monkeypatch):
+    _patch_usb(monkeypatch, [_usb_medium()])
+    with pytest.raises(SurvivalError, match='not mounted'):
+        Survival.resolve_target('usb')
+
+
+def test_resolve_target_picks_the_single_compatible_usb(monkeypatch):
+    _patch_usb(monkeypatch, [
+        _usb_medium('/media/key', fstype='vfat'),
+        _usb_medium(None, fstype='ntfs', device='/dev/sdc1'),
+    ])
+    assert Survival.resolve_target('usb') == '/media/key'
+
+
+def test_resolve_target_fails_when_no_usb_is_fat(monkeypatch):
+    _patch_usb(monkeypatch, [
+        _usb_medium('/media/key', fstype='ntfs'),
+        _usb_medium('/media/other', fstype='ext4', device='/dev/sdc1'),
+    ])
+    with pytest.raises(SurvivalError, match='no compatible USB media'):
+        Survival.resolve_target('usb')
+
+
+def test_resolve_target_asks_when_several_usb_are_compatible(monkeypatch):
+    media = [
+        _usb_medium('/media/one', fstype='vfat', device='/dev/sdb1',
+            label='ONE'),
+        _usb_medium('/media/two', fstype='exfat', device='/dev/sdc1',
+            label='TWO'),
+    ]
+    _patch_usb(monkeypatch, media)
+    import click
+
+    @click.command()
+    def picker():
+        click.echo(Survival._choose_mount(media))
+
+    result = CliRunner().invoke(picker, input='2\n')
+    assert result.exit_code == 0, result.output
+    assert '/media/one' in result.output
+    assert '/media/two' in result.output
+    assert result.output.strip().endswith('/media/two')
+    monkeypatch.setattr(Survival, '_choose_mount',
+        classmethod(lambda cls, candidates: candidates[1]['mount']))
+    assert Survival.resolve_target('usb') == '/media/two'
+
+
+def test_resolve_target_accepts_a_device_path(monkeypatch):
+    _patch_mounts(monkeypatch, [
+        {'source': '/dev/nvme0n1p2', 'mount': '/', 'fstype': 'ext4',
+            'label': None},
+        {'source': '/dev/sdb1', 'mount': '/media/key', 'fstype': 'vfat',
+            'label': None},
+    ])
+    assert Survival.resolve_target('/dev/sdb1') == '/media/key'
+    assert Survival.resolve_target('sdb1') == '/media/key'
+    with pytest.raises(SurvivalError, match='not mounted'):
+        Survival.resolve_target('/dev/sdz9')
+
+
+def test_resolve_target_resolves_a_whole_disk(monkeypatch):
+    _patch_mounts(monkeypatch, [
+        {'source': '/dev/sdb1', 'mount': '/media/key', 'fstype': 'vfat',
+            'label': None},
+    ])
+    assert Survival.resolve_target('/dev/sdb') == '/media/key'
+
+
+def test_resolve_target_asks_when_a_whole_disk_has_several_mounts(monkeypatch):
+    mounts = [
+        {'source': '/dev/sdb1', 'mount': '/media/one', 'fstype': 'vfat',
+            'label': None},
+        {'source': '/dev/sdb2', 'mount': '/media/two', 'fstype': 'exfat',
+            'label': None},
+    ]
+    _patch_mounts(monkeypatch, mounts)
+    monkeypatch.setattr(Survival, '_choose_mount',
+        classmethod(lambda cls, candidates: candidates[0]['mount']))
+    assert Survival.resolve_target('/dev/sdb') == '/media/one'
+
+
+def test_resolve_target_accepts_a_volume_label(monkeypatch):
+    if os.name != 'posix':
+        pytest.skip('label index tested on posix only')
+    _patch_mounts(monkeypatch, [
+        {'source': '/dev/sdb1', 'mount': '/media/key', 'fstype': 'vfat',
+            'label': None},
+    ])
+    monkeypatch.setattr(os.path, 'exists',
+        lambda path: path == '/dev/disk/by-label/CLESURVIE')
+    monkeypatch.setattr(os.path, 'realpath',
+        lambda path: '/dev/sdb1' if path.startswith('/dev/disk/by-label')
+        else path)
+    assert Survival.resolve_target('CLESURVIE') == '/media/key'
+
+
+def test_resolve_target_fails_for_an_unknown_support_name(env):
+    with pytest.raises(SurvivalError, match='no mounted support named'):
+        Survival.resolve_target('NO-SUCH-SUPPORT')
+
+
+def test_build_resolves_the_target_device(env, monkeypatch):
+    _patch_mounts(monkeypatch, [
+        {'source': '/dev/sdz1', 'mount': env.target, 'fstype': 'vfat',
+            'label': None},
+    ])
+    lines = Survival().build('/dev/sdz1', conf=env.conf, drill=False,
+        allow_fs=True)
+    assert any(f'target: {env.target}' == line for line in lines)
+    assert os.path.isfile(os.path.join(env.target, 'coffers',
+        'surv.coffer'))
+
+
+def test_build_accepts_the_usb_keyword(env, monkeypatch):
+    monkeypatch.setattr(Survival, 'resolve_target',
+        classmethod(lambda cls, target: env.target))
+    lines = Survival().build('usb', conf=env.conf, drill=False,
+        allow_fs=True)
+    assert any('coffer surv: copied' in line for line in lines)

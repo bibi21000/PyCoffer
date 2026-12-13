@@ -25,7 +25,10 @@ def cli():
 @cli.command(help='Build the survival USB key.')
 @main_lib.opt_configuration
 @click.option('-t', '--target', required=True,
-    help='The directory of the survival key to build.')
+    help='The directory of the survival key to build : a directory, a '
+         'device (/dev/sdb1), a volume label or "usb" to pick the USB '
+         'media automatically (a compatible FAT/exFAT one is chosen, you '
+         'are asked when several are mounted).')
 @click.option('--coffers', default=None,
     help='Comma separated list of the survival coffers to copy (default : all).')
 @click.option('-P', '--profiles', default=None,

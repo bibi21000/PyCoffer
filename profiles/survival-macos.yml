@@ -1,0 +1,38 @@
+# PyCoffer profiles for macOS.
+#
+# Copy this file to ~/.pycoffer-profiles.yml and adapt it (see QUICKGUIDE.md).
+# Run a profile with :  pycoffer profile run <name>   (add --dry to preview).
+#
+# The profiles file holds no secret : it only says WHAT is saved. The
+# decryption keys live in ~/.pycofferrc (mode 600) - keep a copy of that
+# file (or of the keys) on another medium, never on the survival key.
+
+# The daily import : browser, mail client, dev tools and documents.
+import:
+  description: Import the data of the browser, the mail client, the dev tools and the documents
+  steps:
+    - plugin: safari        # your browser : safari, chrome, firefox, edge, brave, vivaldi, chromium or opera
+      categories: [bookmarks, history]   # safari has no passwords category :
+      # for the passwords, use chrome/edge/firefox with a CSV export :
+      # passwords: /Users/you/exports/chrome-passwords.csv
+    - plugin: applemail     # the Apple Mail accounts and the IMAP .eml caches
+    # - plugin: thunderbird # uncomment if you use Thunderbird
+    - plugin: dev           # ssh, gpg, tokens, git and VS Code
+    - plugin: rsync
+      source: ~/Documents
+      target: documents
+
+# The survival key : plug a FAT32/exFAT USB media and run
+#   pycoffer profile run survival-key
+survival-key:
+  description: Build (and drill) the survival USB key
+  steps:
+    - plugin: survival
+      target: usb           # pick a mounted FAT/exFAT USB media automatically
+                            # also accepted : a directory (/Volumes/CLESURVIE),
+                            # a device (/dev/disk2s1) or a volume label
+      drill: true           # verify the key right after the build (keep it)
+      # layer3: false       # uncomment on a host without a C compiler
+      # profiles: /Users/you/.pycoffer-profiles.yml  # copy the profiles on the key
+      # files: ~/Documents  # extra documents pinned on the key, in files/
+      # report: /Users/you/survival-reports/drill.txt  # dated drill report, off the key

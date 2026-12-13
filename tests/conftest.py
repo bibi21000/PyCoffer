@@ -3,7 +3,6 @@ import secrets
 import types
 
 import pytest
-
 from fido2.cose import ES256
 from fido2.webauthn import (
     PublicKeyCredentialCreationOptions,
@@ -35,13 +34,81 @@ def random_name():
     return ''.join(random.choices(string.ascii_uppercase + string.digits, k=8))
 
 @pytest.fixture
+def chromium_profile_factory():
+    """Build a fake Chromium profile directory (Bookmarks, Preferences,
+    Web Data, History, Extensions) : the layout shared by chrome, edge,
+    brave, vivaldi, chromium and opera"""
+    import json
+    import os
+    import sqlite3
+
+    def factory(profile):
+        os.makedirs(profile)
+        bookmarks = {
+            'roots': {
+                'bookmark_bar': {
+                    'type': 'folder', 'name': 'Bookmarks bar', 'children': [
+                        {'type': 'url', 'name': 'Example', 'url': 'https://www.example.com/',
+                         'date_added': '13360000000000000'},
+                    ],
+                },
+                'other': {'type': 'folder', 'name': 'Other', 'children': []},
+            },
+        }
+        with open(os.path.join(profile, 'Bookmarks'), 'wt', encoding='utf-8') as f:
+            json.dump(bookmarks, f)
+
+        preferences = {'homepage': 'https://www.example.com/'}
+        with open(os.path.join(profile, 'Preferences'), 'wt', encoding='utf-8') as f:
+            json.dump(preferences, f)
+
+        conn = sqlite3.connect(os.path.join(profile, 'Web Data'))
+        conn.execute('CREATE TABLE autofill (name VARCHAR, value VARCHAR, value_lower VARCHAR, '
+            'date_created INTEGER DEFAULT 0, date_last_used INTEGER DEFAULT 0, count INTEGER DEFAULT 1)')
+        conn.execute("INSERT INTO autofill (name, value, value_lower, date_created, count) "
+            "VALUES ('email', 'user1@example.com', 'user1@example.com', 13360000000000000, 3)")
+        conn.execute('CREATE TABLE keywords (short_name VARCHAR NOT NULL, keyword VARCHAR NOT NULL, '
+            'favicon_url VARCHAR, url VARCHAR NOT NULL, safe_for_autoreplace INTEGER)')
+        conn.execute("INSERT INTO keywords (short_name, keyword, favicon_url, url, safe_for_autoreplace) "
+            "VALUES ('DuckDuckGo', 'duckduckgo.com', '', 'https://duckduckgo.com/?q={searchTerms}', 1)")
+        conn.execute('CREATE TABLE addresses (guid VARCHAR PRIMARY KEY, date_modified INTEGER, '
+            'use_date INTEGER, use_count INTEGER DEFAULT 0, record_type INTEGER DEFAULT 0)')
+        conn.execute('CREATE TABLE address_type_tokens (guid VARCHAR, type INTEGER, value VARCHAR)')
+        conn.execute("INSERT INTO addresses (guid, date_modified, use_date, use_count, record_type) "
+            "VALUES ('guid1', 1600000000, 1600000001, 2, 0)")
+        conn.execute("INSERT INTO address_type_tokens (guid, type, value) VALUES "
+            "('guid1', 3, 'John'), ('guid1', 5, 'Doe'), ('guid1', 9, 'john.doe@example.com'), "
+            "('guid1', 77, '1 rue du Code')")
+        conn.commit()
+        conn.close()
+
+        conn = sqlite3.connect(os.path.join(profile, 'History'))
+        conn.execute('CREATE TABLE urls (id INTEGER PRIMARY KEY, url VARCHAR NOT NULL, '
+            'title VARCHAR, visit_count INTEGER DEFAULT 0, typed_count INTEGER DEFAULT 0, '
+            'last_visit_time INTEGER NOT NULL, hidden INTEGER DEFAULT 0)')
+        conn.execute("INSERT INTO urls (url, title, visit_count, typed_count, last_visit_time, hidden) "
+            "VALUES ('https://www.example.com/', 'Example', 4, 2, 13360000000000000, 0)")
+        conn.commit()
+        conn.close()
+
+        manifest = {'name': 'Adblock', 'version': '2.0.0', 'description': 'A blocker'}
+        ext_dir = os.path.join(profile, 'Extensions', 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', '2.0.0')
+        os.makedirs(ext_dir)
+        with open(os.path.join(ext_dir, 'manifest.json'), 'wt', encoding='utf-8') as f:
+            json.dump(manifest, f)
+        return profile
+
+    return factory
+
+@pytest.fixture
 def coffer_conf():
     """Return a test coffer null in a random place and its configuration file"""
     import os
     import tempfile
     tmpdir = tempfile.TemporaryDirectory()
-    from pycoffer.config import Config
     import yaml
+
+    from pycoffer.config import Config
     conf = Config.generate('test', type='null', location=os.path.join(tmpdir.name, 'test.coffer'))
     conffile = os.path.join(tmpdir.name, 'test.conf')
     with open(conffile, 'wt') as f:
@@ -56,8 +123,9 @@ def coffer_conf():
 @pytest.fixture
 def fido():
     """Return a random string that can be used as filename"""
-    import fido2.ctap2
     import fido2.client
+    import fido2.ctap2
+
     from . import fido2_emulator
 
     device = fido2_emulator.VirtualCtapDevice()
@@ -180,7 +248,7 @@ def enrolled(backend):
         client = backend.client_for(device)
         result = client.make_credential(options)
         ext = getattr(result, 'client_extension_results', None) \
-            or getattr(result, 'extension_results')
+            or result.extension_results
         if not ext or not ext.get('hmacCreateSecret'):
             pytest.skip('Key refused hmacCreateSecret registration')
         attobj = getattr(result, 'attestation_object', None) \
@@ -208,6 +276,6 @@ def derive(backend, rp_id, cred_id, salt1, salt2=None):
         client = backend.client_for(device)
         response = client.get_assertion(options=options).get_response(0)
     ext = getattr(response, 'client_extension_results', None) \
-        or getattr(response, 'extension_results')
+        or response.extension_results
     return ext['hmacGetSecret']
 

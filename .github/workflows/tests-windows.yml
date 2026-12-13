@@ -32,3 +32,10 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: pytest tests/test_coffer.py tests/test_store.py tests/test_bank.py tests/test_null.py tests/test_market.py tests/test_contract.py tests/test_vectors.py tests/test_runtime.py
+      # The browser and mail plugins build fake profiles with the stdlib only
+      # and fake the platform (os.name, os.uname) : they run the same on every
+      # OS and prove the paths of the 3 platforms (see MULTIOS.md)
+      - name: Run the plugin suite on Windows
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pytest tests/test_chrome_plugin.py tests/test_opera_plugin.py tests/test_edge_plugin.py tests/test_brave_plugin.py tests/test_vivaldi_plugin.py tests/test_chromium_plugin.py tests/test_safari_plugin.py tests/test_firefox_plugin.py tests/test_thunderbird_plugin.py tests/test_applemail_plugin.py tests/test_evolution_plugin.py tests/test_steam_plugin.py tests/test_dev_plugin.py
