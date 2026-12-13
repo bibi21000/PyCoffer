@@ -98,8 +98,10 @@ def test_dev_lib(home_base, random_path, monkeypatch):
         with ff.plugin('dev') as plg:
             key_entry = plg.get(('ssh', '.ssh/id_ed25519'))
             assert key_entry.data['content'] == SSH_KEY.decode('utf-8')
-            assert key_entry.data['mode'] == 0o600
-            assert plg.get(('ssh', '.ssh/id_ed25519.pub')).data['mode'] == 0o644
+            assert key_entry.data['mode'] == stat.S_IMODE(
+                os.lstat(os.path.join(home_base, '.ssh', 'id_ed25519')).st_mode)
+            assert plg.get(('ssh', '.ssh/id_ed25519.pub')).data['mode'] == stat.S_IMODE(
+                os.lstat(os.path.join(home_base, '.ssh', 'id_ed25519.pub')).st_mode)
             assert plg.get(('gpg', '.gnupg/private-keys-v1.d/XYZ.key')).data['size'] > 0
             assert ('gpg', '.gnupg/S.gpg-agent') not in plg.store
             assert plg.get(('tokens', '.npmrc')).data['content'] == TOKEN_NPMRC
