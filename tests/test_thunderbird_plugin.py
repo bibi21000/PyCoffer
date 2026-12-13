@@ -162,7 +162,7 @@ def test_thunderbird_profiles_base_platforms(monkeypatch):
         assert Thunderbird.profiles_base().endswith(os.path.join('RAD', 'Thunderbird'))
     with monkeypatch.context() as m:
         m.setattr(os, 'name', 'posix')
-        m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'))
+        m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
         assert Thunderbird.profiles_base().endswith(os.path.join('Library', 'Thunderbird'))
     assert Thunderbird.profiles_base().endswith('.thunderbird')
 

@@ -176,10 +176,12 @@ class Dev(Browser):
         count = 0
         if os.path.isdir(user_dir):
             count += self._import_tree(user_dir,
-                os.path.relpath(user_dir, path), 'vscode', replace=replace)
+                os.path.relpath(user_dir, path).replace(os.sep, '/'),
+                'vscode', replace=replace)
         if os.path.isfile(os.path.join(ext_dir, 'extensions.json')):
             count += self._import_file(os.path.join(ext_dir, 'extensions.json'),
-                os.path.relpath(os.path.join(ext_dir, 'extensions.json'), path),
+                os.path.relpath(
+                    os.path.join(ext_dir, 'extensions.json'), path).replace(os.sep, '/'),
                 'vscode', replace=replace)
         return count
 
@@ -229,12 +231,9 @@ class Dev(Browser):
                 log.warning("Not overwriting the existing %s", mask_name(path))
                 continue
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            if isinstance(content, bytes):
-                with open(path, 'wb') as f:
-                    f.write(content)
-            else:
-                with open(path, 'w', encoding='utf-8') as f:
-                    f.write(content)
+            with open(path, 'wb') as f:
+                f.write(content.encode('utf-8') if isinstance(content, str)
+                    else content)
             mode = data.get('mode')
             if mode:
                 os.chmod(path, mode)

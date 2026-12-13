@@ -115,7 +115,8 @@ class AppleMail(Browser):
             for name in dirs:
                 if not name.endswith('.mbox'):
                     continue
-                arcname = os.path.relpath(os.path.join(walk_root, name), path)[:-len('.mbox')]
+                arcname = os.path.relpath(
+                    os.path.join(walk_root, name), path)[:-len('.mbox')].replace(os.sep, '/')
                 mbox = os.path.join(walk_root, name, 'mbox')
                 if os.path.isfile(mbox):
                     count += self._import_mbox(mbox, arcname, replace=replace)

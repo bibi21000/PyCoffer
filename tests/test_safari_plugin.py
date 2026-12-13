@@ -81,6 +81,7 @@ def test_safari_lib(safari_base, random_path):
 
 def test_safari_discover_and_profiles(safari_base, monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
     assert Safari().base_dir() == safari_base
     assert Safari().default_profile() == safari_base
@@ -93,6 +94,7 @@ def test_safari_discover_and_profiles(safari_base, monkeypatch, random_path):
 
 def test_safari_needs_macos(monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
     with pytest.raises(FileNotFoundError):
         Safari().discover()

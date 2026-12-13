@@ -57,8 +57,9 @@ def test_evolution_lib(evolution_base, random_path):
 
 def test_evolution_discover_and_profiles(evolution_base, monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     assert Evolution().base_dir() == evolution_base
     assert Evolution().profiles() == [evolution_base]
     assert Evolution().discover() == {'mail': os.path.join(evolution_base, 'mail')}
@@ -66,6 +67,7 @@ def test_evolution_discover_and_profiles(evolution_base, monkeypatch, random_pat
 
 def test_evolution_without_mail(monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
     os.makedirs(os.path.join(random_path, '.local', 'share', 'evolution'))
     assert Evolution().discover() == {'mail': None}
@@ -73,6 +75,7 @@ def test_evolution_without_mail(monkeypatch, random_path):
 
 def test_evolution_needs_linux(monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
     with pytest.raises(FileNotFoundError):
         Evolution().discover()

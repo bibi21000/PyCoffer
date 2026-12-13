@@ -92,6 +92,7 @@ def test_applemail_imap_only(imap_only_base, random_path):
 
 def test_applemail_discover_and_profiles(mail_base, monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
     assert AppleMail().base_dir() == mail_base
     assert AppleMail().profiles() == [mail_base]
@@ -100,12 +101,14 @@ def test_applemail_discover_and_profiles(mail_base, monkeypatch, random_path):
 
 def test_applemail_discover_imap_only(imap_only_base, monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
     assert AppleMail().discover() == {'mail': imap_only_base}
 
 
 def test_applemail_without_mailboxes(monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
     os.makedirs(os.path.join(random_path, 'Library', 'Mail'))
     assert AppleMail().discover() == {'mail': None}

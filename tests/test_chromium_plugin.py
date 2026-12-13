@@ -48,9 +48,10 @@ def test_chromium_lib(chromium_base, random_path):
 
 def test_chromium_profiles(chromium_base, monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.delenv('LOCALAPPDATA', raising=False)
     monkeypatch.setattr(os, 'name', 'posix')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     assert Chromium().base_dir() == chromium_base
     assert Chromium().default_profile() == os.path.join(chromium_base, 'Default')
     profiles = Chromium().profiles()
@@ -65,13 +66,14 @@ def test_chromium_profiles(chromium_base, monkeypatch, random_path):
 ])
 def test_chromium_base_dirs(monkeypatch, random_path, platform, expected):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.delenv('LOCALAPPDATA', raising=False)
     if platform == 'nt':
         monkeypatch.setattr(os, 'name', 'nt')
     elif platform == 'darwin':
         monkeypatch.setattr(os, 'name', 'posix')
-        monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'))
+        monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
     else:
         monkeypatch.setattr(os, 'name', 'posix')
-        monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+        monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     assert Chromium().base_dir() == os.path.join(random_path, expected)
