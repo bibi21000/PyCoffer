@@ -185,7 +185,7 @@ Default/Profile N) ou les importeurs mail mbox déjà éprouvés par Thunderbird
 | `vivaldi` | Chromium | oui | oui | oui | idem edge |
 | `chromium` | Chromium | oui | oui | oui | idem edge |
 | `safari` | Apple | non (fini en 2012) | oui | non | bookmarks, history |
-| `applemail` | Apple | non | oui | non | mail (boîtes mbox locales) |
+| `applemail` | Apple | non | oui | non | mail (boîtes mbox locales + caches IMAP) |
 | `evolution` | GNOME | non | non | oui | mail (dossiers mbox) |
 
 Limites assumées, documentées dans les docstrings :
@@ -193,9 +193,10 @@ Limites assumées, documentées dans les docstrings :
 - `safari` : les mots de passe sont dans le trousseau système (aucun export
   possible), l'auto-remplissage est dans des conteneurs protégés (TCC) ; la
   lecture de `~/Library/Safari` demande le Full Disk Access ;
-- `applemail` : les caches IMAP sont des fichiers `.eml` individuels (pas des
-  mbox) et les réglages de comptes sont dans le trousseau ; seules les boîtes
-  locales `.mbox` sont importées ; Full Disk Access requis ;
+- `applemail` : les boîtes locales `.mbox` sont importées telles quelles et
+  les caches IMAP (messages `.eml` individuels dans `<name>.mbox/Data/Messages`)
+  sont reconstruits en une entrée mbox par boîte ; les réglages de comptes
+  restent dans le trousseau ; Full Disk Access requis ;
 - `evolution` : les carnets d'adresses et calendriers appartiennent à
   Evolution Data Server, dont les formats disque changent selon les versions.
 

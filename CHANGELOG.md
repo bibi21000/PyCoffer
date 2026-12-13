@@ -13,8 +13,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   existing importers : `edge`, `brave`, `vivaldi` and `chromium` (Chromium
   layout, the 8 categories of chrome), `safari` (macOS, Bookmarks.plist and
   History.db, passwords stay in the Keychain), `applemail` (macOS, the mbox
-  files of the local mailboxes) and `evolution` (Linux, the mbox folders of
-  the accounts). The plugin tests (existing ones included) run on the
+  files of the local mailboxes and the IMAP offline caches, the individual
+  `.eml` files being reconstructed as mbox entries) and `evolution` (Linux, the
+  mbox folders of the accounts). The plugin tests (existing ones included) run on the
   `tests-windows` and `tests-macos` workflows : the paths of the 3 platforms
   are proven at each push (see MULTIOS.md, §7)
 - Multi-machine portable runtimes : `RUNTIMES` carries an `x86_64` and an

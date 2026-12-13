@@ -5,10 +5,11 @@ per macOS release (V2, V3, ...) with a directory per account and a
 ``<name>.mbox`` directory per mailbox. Supported categories :
 - mail : the mbox files of the mailboxes (<name>.mbox/mbox). Each mailbox is
   stored with its content : a big mailbox makes a big entry.
+- mail : the IMAP offline caches too : Apple Mail stores the messages of an
+  IMAP account as individual .eml files (<name>.mbox/Data/Messages). They are
+  reconstructed as a single mbox entry per mailbox.
 
 Not importable :
-- the IMAP caches : Apple Mail stores the messages of an IMAP account as
-  individual .eml files (Data/Messages), not as mbox
 - the account settings : they are in the system Keychain (TCC protected)
 - the addresses : they belong to the Contacts application
 
@@ -41,8 +42,9 @@ class AppleMail(Browser):
     categories = ('mail',)
     category_docs: ClassVar[dict] = {
         'mail': 'The mbox files of the local mailboxes (<name>.mbox/mbox of '
-            '~/Library/Mail, content included). Needs the Full Disk Access '
-            'permission on macOS.',
+            '~/Library/Mail, content included) and the IMAP offline caches '
+            '(<name>.mbox/Data/Messages/*.eml, reconstructed as mbox). Needs '
+            'the Full Disk Access permission on macOS.'
     }
 
     @classproperty
@@ -86,24 +88,62 @@ class AppleMail(Browser):
         for walk_root, dirs, files in os.walk(profile):
             dirs.sort()
             for name in dirs:
-                if name.endswith('.mbox') and os.path.isfile(
-                        os.path.join(walk_root, name, 'mbox')):
+                if not name.endswith('.mbox'):
+                    continue
+                if os.path.isfile(os.path.join(walk_root, name, 'mbox')):
+                    return {'mail': profile}
+                if self._has_eml_cache(os.path.join(walk_root, name)):
                     return {'mail': profile}
         return {'mail': None}
 
+    def _has_eml_cache(self, mbox_dir):
+        """Return True when the mailbox dir holds an IMAP .eml cache"""
+        messages_dir = os.path.join(mbox_dir, 'Data', 'Messages')
+        if not os.path.isdir(messages_dir):
+            return False
+        return any(name.endswith('.eml') for name in os.listdir(messages_dir))
+
     def _import_mail(self, path, replace=True):
-        """Import the mbox files of the mailboxes found in the tree"""
+        """Import the mailboxes found in the tree (mbox files and .eml caches)"""
         count = 0
         for walk_root, dirs, files in os.walk(path):
             dirs.sort()
             for name in dirs:
                 if not name.endswith('.mbox'):
                     continue
+                arcname = os.path.relpath(os.path.join(walk_root, name), path)[:-len('.mbox')]
                 mbox = os.path.join(walk_root, name, 'mbox')
                 if os.path.isfile(mbox):
-                    arcname = os.path.relpath(os.path.join(walk_root, name), path)[:-len('.mbox')]
                     count += self._import_mbox(mbox, arcname, replace=replace)
+                else:
+                    messages_dir = os.path.join(walk_root, name, 'Data', 'Messages')
+                    if os.path.isdir(messages_dir):
+                        count += self._import_eml_cache(messages_dir, arcname, replace=replace)
         return count
+
+    def _import_eml_cache(self, messages_dir, arcname, replace=True):
+        """Import an IMAP offline cache (Data/Messages/*.eml) as a reconstructed mbox entry"""
+        names = sorted(name for name in os.listdir(messages_dir)
+            if name.endswith('.eml'))
+        if not names:
+            return 0
+        chunks = []
+        total = 0
+        for name in names:
+            with open(os.path.join(messages_dir, name), 'rb') as f:
+                data = f.read()
+            if not data.endswith(b'\n'):
+                data += b'\n'
+            chunks.append(b'From MAILER-DAEMON ' + os.path.getmtime(
+                os.path.join(messages_dir, name)).hex().encode() + b'\n' + data + b'\n')
+            total += len(chunks[-1])
+        content = b''.join(chunks)
+        self._add_entry('mail', arcname,
+            {'size': total, 'messages': len(names),
+             'modified': datetime.datetime.fromtimestamp(
+                 os.path.getmtime(messages_dir), tz=datetime.timezone.utc),
+             'content': content}, replace=replace)
+        return 1
 
     def _import_mbox(self, full, arcname, replace=True):
         """Import one mbox file as a mail entry named from its mailbox"""
@@ -117,3 +157,4 @@ class AppleMail(Browser):
                  os.path.getmtime(full), tz=datetime.timezone.utc),
              'content': content}, replace=replace)
         return 1
+
