@@ -69,6 +69,7 @@ def test_evolution_without_mail(monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
     monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     os.makedirs(os.path.join(random_path, '.local', 'share', 'evolution'))
     assert Evolution().discover() == {'mail': None}
 
@@ -77,5 +78,6 @@ def test_evolution_needs_linux(monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
     monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     with pytest.raises(FileNotFoundError):
         Evolution().discover()

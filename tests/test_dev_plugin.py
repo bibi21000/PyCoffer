@@ -81,9 +81,9 @@ def import_all(ff, home_base):
 
 def _as_posix(monkeypatch):
     """The fixture builds a POSIX home layout, whatever the host is"""
-    monkeypatch.setattr(os, 'name', 'posix')
-    monkeypatch.setattr(os, 'uname',
-        lambda: SimpleNamespace(sysname='Linux'), raising=False)
+    monkeypatch.setattr(Dev, 'vscode_dirs', staticmethod(
+        lambda home: (os.path.join(home, '.config', 'Code', 'User'),
+            os.path.join(home, '.vscode', 'extensions'))))
 
 
 def test_dev_lib(home_base, random_path, monkeypatch):
