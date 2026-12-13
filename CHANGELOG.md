@@ -17,7 +17,14 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   the others go to `runtime-<os>-<machine>` (copied as-is on the key by
   `survival build/update --runtimes`). Proven on CI : CircleCI
   `runtime-arm64` job (native ARM runner) and the `assets` job of
-  `runtime.yml` (every combo resolves in the pinned release)
+  `runtime.yml` (every combo resolves in the pinned release). New native
+  jobs : `runtime-windows-aarch64` (free `windows-11-arm` runner) and
+  `runtime-macos-x86_64` (free `macos-15-intel` label, the last Intel
+  image)
+- Add the `tests.yml` workflow : the core pytest subset (coffers, survival
+  contracts, layer 2) runs on the native `windows-latest` and `macos-latest`
+  runners (free for public repositories) - the POSIX-only tests stay on
+  CircleCI (see MULTIOS.md)
 - Add the `addresses` category to the chrome, opera and firefox plugins : the
   saved addresses and identity (autofill profiles) of the browser
 - Add Fido2 (experimental)

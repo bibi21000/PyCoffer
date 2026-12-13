@@ -8,7 +8,12 @@
 # points included) and a survival coffer round trips through it (native
 # PyNaCl + zstd wheels, no host site-packages thanks to -s).
 # The linux runtime is drilled by the CircleCI survival job (full loop) and
-# the aarch64 linux runtime by the CircleCI runtime-arm64 job.
+# the aarch64 linux runtime by the CircleCI runtime-arm64 job. The two
+# extra jobs below prove the runtimes which cannot be prepared on an x86_64
+# linux host : runtime-windows-aarch64 on the free native arm64 Windows
+# runner (public repositories), and runtime-macos-x86_64 on the free Intel
+# macOS label (macos-15-intel : the LAST Intel image, scheduled to retire
+# around August 2027 - after that, only Rosetta on the arm64 runners).
 
 name: runtime
 
@@ -19,6 +24,56 @@ on:
   workflow_dispatch:
 
 jobs:
+  runtime-windows-aarch64:
+    name: windows-aarch64-runtime
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pycoffer (host)
+        run: python -m pip install -e ".[cli]"
+      - name: Prepare the aarch64 runtime (the host machine picks it)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pycoffer runtime -p windows -d runtimes
+      - name: The pyz runs through the embedded runtime (entry points)
+        shell: bash
+        run: |
+          grep -q 'machine : aarch64' runtimes/runtime-windows-aarch64/RUNTIME.txt
+          "runtimes/runtime-windows-aarch64/python.exe" -s -B \
+            runtimes/pycoffer.pyz --help | grep -q survival
+      - name: The x86_64 machine is refused on this host
+        shell: bash
+        run: |
+          ! pycoffer runtime -p windows -m x86_64 -d runtimes-foreign
+
+  runtime-macos-intel:
+    name: macos-x86_64-runtime
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install pycoffer (host)
+        run: python -m pip install -e ".[cli]"
+      - name: Prepare the x86_64 runtime (the host machine picks it)
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pycoffer runtime -p macos -d runtimes
+      - name: The pyz runs through the embedded runtime (entry points)
+        shell: bash
+        run: |
+          grep -q 'machine : x86_64' runtimes/runtime-macos-x86_64/RUNTIME.txt
+          "runtimes/runtime-macos-x86_64/bin/python3" -s -B \
+            runtimes/pycoffer.pyz --help | grep -q survival
+      - name: The aarch64 machine is refused on this host
+        shell: bash
+        run: |
+          ! pycoffer runtime -p macos -m aarch64 -d runtimes-foreign
+
   assets:
     name: resolve-every-platform-machine
     runs-on: ubuntu-latest

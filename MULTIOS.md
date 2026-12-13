@@ -50,8 +50,12 @@ isolées :
 
 - **La suite de tests complète** : CircleCI (Python 3.9 → 3.12, lint, bandit,
   codecov, job `survival` avec drill complet) tourne dans des conteneurs
-  `cimg/python` — Linux uniquement. Les runners Windows/macOS ne prouvent que
-  le chemin survival (runtime + pyz + roundtrip), pas le reste.
+  `cimg/python` — Linux uniquement. Le workflow GitHub Actions `tests.yml`
+  fait tourner un **sous-ensemble cœur** (coffers, contrats survival, layer 2)
+  sur les runners natifs `windows-latest` et `macos-latest` (gratuits pour un
+  dépôt public) ; les tests POSIX-only (geteuid, /proc, SIGHUP, assert mode
+  600) restent réservés à Linux. Les runners Windows/macOS ne prouvent donc
+  que ce chemin cœur + le chemin survival (runtime + pyz + roundtrip).
 - **Les plugins navigateurs** : les branches Windows (`APPDATA`,
   `LOCALAPPDATA`) et macOS (`~/Library/Application Support`) ne sont jamais
   exécutées par les tests ; elles peuvent donc casser sans le savoir.
@@ -123,22 +127,24 @@ isolées :
    plateforme Linux et ça bloque les artifacts de release (`release-artifacts`
    dépend des trois jobs). Musl.cc est notoirement instable : basculer sur un
    miroir, un `zig cc -target x86_64-linux-musl`, ou `musl-cross-make`.
-2. **Si tu veux être alerté d'une régression Windows/macOS sans y consacrer du
-   temps** : ajouter un job `pytest` minimal sur `windows-latest` /
-   `macos-latest` (un sous-ensemble « cœur » : coffers, safepickle, contract,
-   sans fcntl/geteuid/proc). Le coût de maintenance reste nul tant que les
-   tests non portables sont marqués.
+2. ✅ **Fait** : un job `pytest` cœur tourne désormais sur `windows-latest` et
+   `macos-latest` (workflow `tests.yml`), sans fcntl/geteuid/proc ; le coût de
+   maintenance reste nul tant que les tests non portables restent hors du
+   sous-ensemble.
 3. **Marquer les tests non portables** avec
    `@pytest.mark.skipif(os.name == 'nt', ...)` (ou un marker `posix_only`
    déclaré dans `conftest.py`) pour que la suite soit prête si un jour elle
    tourne ailleurs.
-4. **Compléter `RUNTIMES`** si le public le justifie : asset `aarch64` Linux,
-   `x86_64-apple-darwin` pour les Mac Intel (le run 3.12 de
-   python-build-standalone fournit les deux ; le code de sélection des assets
-   gère déjà plusieurs plateformes).
+4. ✅ **Fait** : `RUNTIMES` couvre `x86_64` et `aarch64` pour chaque OS, et
+   `runtime.yml` prouve désormais `runtime-windows-aarch64` sur le runner
+   gratuit `windows-11-arm` et `runtime-macos-x86_64` sur le label gratuit
+   `macos-15-intel` (dernière image Intel : retrait prévu vers août 2027,
+   basculer alors sur Rosetta depuis les runners ARM).
 5. **Documenter la matrice réelle de support** (README ou `docs/usage/`) :
-   « testé sur Linux ; chemin survival prouvé sur Windows/macOS par CI ; le
-   reste non testé ». Cela rend le classifier `OS Independent` honnête.
+   « suite complète sur Linux (CircleCI) ; sous-ensemble cœur sur
+   Windows/macOS (`tests.yml`) ; runtimes des 3 OS × 2 machines prouvés sur
+   runners natifs (`runtime.yml`). » Cela rend le classifier `OS Independent`
+   honnête.
 
 ## Conclusion
 
