@@ -12,7 +12,11 @@ maintainers = [
 ]
 packages = ["pycoffer"]
 dependencies = [
+  "click",
   "cofferfile >= 1.0.1",
+  "naclfile >= 1.0.1",
+  "aesfile >= 1.0.0",
+  "pyyaml",
   "pyzstd",
   "filelock",
   "importlib_metadata; python_version < '3.10'",

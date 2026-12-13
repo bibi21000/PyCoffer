@@ -1,0 +1,39 @@
+# PyCoffer profiles for Linux.
+#
+# Copy this file to ~/.pycoffer-profiles.yml and adapt it (see QUICKGUIDE.md).
+# Run a profile with :  pycoffer profile run <name>   (add --dry to preview).
+#
+# The profiles file holds no secret : it only says WHAT is saved. The
+# decryption keys live in ~/.pycofferrc (mode 600) - keep a copy of that
+# file (or of the keys) on another medium, never on the survival key.
+
+# The daily import : browser, mail client, dev tools and documents.
+import:
+  description: Import the data of the browser, the mail client, the dev tools and the documents
+  steps:
+    - plugin: chrome        # your browser : chrome, firefox, edge, brave, vivaldi, chromium or opera
+      categories: [bookmarks, history, autofill, passwords]
+      # passwords can't be read from the profile : export a CSV from the
+      # browser and point to it, otherwise the step reports 'not available' :
+      # passwords: /home/you/exports/chrome-passwords.csv
+    - plugin: thunderbird   # remove if you don't use Thunderbird
+    # - plugin: evolution   # uncomment if you use GNOME Evolution
+    - plugin: dev           # ssh, gpg, tokens, git and VS Code
+    - plugin: rsync
+      source: ~/Documents
+      target: documents
+
+# The survival key : plug a FAT32/exFAT USB media and run
+#   pycoffer profile run survival-key
+survival-key:
+  description: Build (and drill) the survival USB key
+  steps:
+    - plugin: survival
+      target: usb           # pick a mounted FAT/exFAT USB media automatically
+                            # also accepted : a directory (/media/you/CLESURVIE),
+                            # a device (/dev/sdb1, sdb1) or a volume label
+      drill: true           # verify the key right after the build (keep it)
+      # layer3: false       # uncomment on a host without a C compiler
+      # profiles: /home/you/.pycoffer-profiles.yml   # copy the profiles on the key
+      # files: ~/Documents  # extra documents pinned on the key, in files/
+      # report: /home/you/survival-reports/drill.txt  # dated drill report, off the key

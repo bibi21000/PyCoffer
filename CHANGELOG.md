@@ -9,6 +9,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Add the install scripts for the three OS (scripts/install-linux.sh,
+  scripts/install-macos.sh, scripts/install-windows.ps1) : a user virtual
+  environment, the install from pip and the command on the PATH. Add the
+  survival profiles per OS (profiles/survival-linux.yml,
+  survival-macos.yml, survival-windows.yml : an import profile and the
+  survival-key profile) and the QUICKGUIDE.md (install, profiles, the
+  survival shortcut, the recovery tomorrow and in 2075)
 - `survival build -t` accepts a device (`/dev/sdb1` or `sdb1`), a volume
   label (`CLESURVIE`) or the generic keyword `usb` : the plugged USB media
   are scanned per OS (lsblk or /sys on Linux, diskutil on macOS,
@@ -88,6 +95,10 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Fixed
 
+- Declare every dependency of the pip package (the published release only
+  pulled `pyzstd` and `filelock` : `click`, `cofferfile`, `naclfile`,
+  `aesfile` and `pyyaml` were missing, so `pip install pycoffer` produced a
+  broken install)
 - Rebuild (and lock again) the clear directory when something outside of the
   process removes it while the coffer is opening (a cleaner of a shared
   tmpfs like `/dev/shm` on a CI runner, ...) : the members are extracted
