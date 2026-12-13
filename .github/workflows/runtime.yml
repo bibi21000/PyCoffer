@@ -38,6 +38,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: pycoffer runtime -p windows -d runtimes
+      - name: Write the pyz
+        run: pycoffer pyz runtimes
       - name: The pyz runs through the embedded runtime (entry points)
         shell: bash
         run: |
@@ -63,6 +65,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: pycoffer runtime -p macos -d runtimes
+      - name: Write the pyz
+        run: pycoffer pyz runtimes
       - name: The pyz runs through the embedded runtime (entry points)
         shell: bash
         run: |

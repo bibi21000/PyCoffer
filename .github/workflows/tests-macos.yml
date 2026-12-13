@@ -38,4 +38,6 @@ jobs:
           python -m pip install cofferfile@git+https://github.com/bibi21000/CofferFile fernetfile@git+https://github.com/bibi21000/FernetFile naclfile@git+https://github.com/bibi21000/NaclFile aesfile@git+https://github.com/bibi21000/AesFile tinkfile@git+https://github.com/bibi21000/TinkFile
           python -m pip install -e ".[cli,fido,test]"
       - name: Run the core suite on macOS (${{ matrix.arch }})
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
         run: pytest tests/test_coffer.py tests/test_store.py tests/test_bank.py tests/test_null.py tests/test_market.py tests/test_contract.py tests/test_vectors.py tests/test_runtime.py

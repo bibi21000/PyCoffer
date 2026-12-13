@@ -753,7 +753,7 @@ class Coffer:
                             self._reencrypt(member.path)
                         rewritten += 1
             if dry_run is not True:
-                self.dirmtime = time.time_ns()
+                self._stamp()
             return UpgradeReport(container_legacy, len(members), rewritten)
 
     def _reencrypt(self, path):
@@ -1034,7 +1034,7 @@ class Coffer:
                 ffile.close()
                 ffile = None
                 if writing:
-                    self.dirmtime = time.time_ns()
+                    self._stamp()
             finally:
                 if fffile is not None:
                     fffile.close()
@@ -1081,7 +1081,7 @@ class Coffer:
 
                 self._copy_in(fname, finfo)
 
-            self.dirmtime = time.time_ns()
+            self._stamp()
 
             if self.auto_flush is True:
                 self._flush()
@@ -1126,7 +1126,7 @@ class Coffer:
             raise FileNotFoundError(errno.ENOENT, 'No such file in coffer')
         os.remove(finfo.path)
         self._unregister(finfo.name)
-        self.dirmtime = time.time_ns()
+        self._stamp()
 
     def delete(self, arcname=None):
         """Delete file in store"""
@@ -1177,6 +1177,13 @@ class Coffer:
             return os.path.getmtime(self.filename)
         return None
 
+    def _stamp(self):
+        """Mark the coffer as modified (a new dirmtime, strictly after the
+        dirctime of the open). The wall clock has a coarse resolution on
+        Windows (~15 ms with the python < 3.13 time) : two events in the
+        same tick must still mark the coffer as modified."""
+        self.dirmtime = max(time.time_ns(), self.dirmtime + 1)
+
     @property
     def modified(self):
         """Archive has been updated but not flushed."""
@@ -1219,7 +1226,7 @@ class Coffer:
             self._register(arcinfo)
             safepickle.dump(data, f)
 
-        self.dirmtime = time.time_ns()
+        self._stamp()
 
     def pickle_load(self, arcname=None, allowed=()):
         """Load pickle from coffer.
