@@ -676,7 +676,6 @@ class Coffer:
         if self.dirpath is not None:
             raise io.UnsupportedOperation("Coffer already open")
         dirpath = None
-        dirfd = None
         acquired = False
         try:
             self._flock_acquire()
@@ -684,17 +683,14 @@ class Coffer:
             base = self.temp_dir if self.temp_dir is not None else default_temp_dir()
             # Clear data left by a process which died
             clean_orphans(base)
-            dirpath, dirfd = _make_clear_dir(base)
+            dirpath, self._dirfd = _make_clear_dir(base)
             with _open_dirs_lock:
                 _open_dirs[dirpath] = os.getpid()
             _install_signal_handlers()
             self._names = {}
             self._dirs = {}
             if file_exists and self.mode != WRITE:
-                with self.container_class(self.filename, mode='rb', fileobj=self.fileobj,
-                    **self.container_params,
-                ) as tff:
-                    self._load_container(dirpath, tff)
+                self._extract_container(dirpath)
         except BaseException:
             # Wrong key, corrupted file, lock timeout, ... : don't leave
             # clear data in tmp nor a lock behind us
@@ -702,8 +698,9 @@ class Coffer:
                 shutil.rmtree(dirpath, ignore_errors=True)
                 with _open_dirs_lock:
                     _open_dirs.pop(dirpath, None)
-            if dirfd is not None:
-                os.close(dirfd)
+            if self._dirfd is not None:
+                os.close(self._dirfd)
+                self._dirfd = None
             self._names = {}
             self._dirs = {}
             if acquired:
@@ -711,7 +708,6 @@ class Coffer:
                 self._flock_release_safe()
             raise
         self.dirpath = dirpath
-        self._dirfd = dirfd
         self._owner_pid = os.getpid()
         self.dirctime = self.dirmtime = time.time_ns()
         return self
@@ -774,6 +770,48 @@ class Coffer:
     def _new_opaque(self):
         """A new opaque name for a file in the clear directory"""
         return secrets.token_hex(16)
+
+    def _extract_container(self, dirpath):
+        """Extract the members of the coffer file in the clear directory.
+
+        If the clear directory disappears while we extract (something outside
+        of this process removed it : a cleaner of a shared tmpfs, ...), it is
+        rebuilt, locked again, and the extraction starts from the beginning :
+        the members extracted before were lost with the directory."""
+        try:
+            with self.container_class(self.filename, mode='rb', fileobj=self.fileobj,
+                **self.container_params,
+            ) as tff:
+                self._load_container(dirpath, tff)
+        except FileNotFoundError:
+            if os.path.isdir(dirpath) or self.fileobj is not None:
+                # The coffer file itself vanished, or the container can't be
+                # read again from the start : don't try to rebuild
+                raise
+            log.warning("The clear directory %s was removed while opening, rebuilding it", dirpath)
+            self._rebuild_clear_dir(dirpath)
+            self._names = {}
+            self._dirs = {}
+            with self.container_class(self.filename, mode='rb', fileobj=self.fileobj,
+                **self.container_params,
+            ) as tff:
+                self._load_container(dirpath, tff)
+
+    def _rebuild_clear_dir(self, dirpath):
+        """Rebuild the clear directory (it was removed while the coffer was
+        open) and lock it again : the lock went away with the directory."""
+        if self._dirfd is not None:
+            os.close(self._dirfd)
+            self._dirfd = None
+        for _ in range(10):
+            os.makedirs(dirpath, mode=0o700, exist_ok=True)
+            try:
+                self._dirfd = _lock_dir(dirpath)
+                return
+            except OSError:
+                # A cleaner was faster than us (it removes only what it locked) : try again
+                shutil.rmtree(dirpath, ignore_errors=True)
+        raise OSError(f"Can't rebuild the temporary directory {dirpath}")  # pragma: no cover
 
     def _load_container(self, dirpath, tff):
         """Extract the members of the container in the clear directory, with opaque names.

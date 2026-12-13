@@ -46,6 +46,13 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Removed
 
+### Fixed
+
+- Rebuild (and lock again) the clear directory when something outside of the
+  process removes it while the coffer is opening (a cleaner of a shared
+  tmpfs like `/dev/shm` on a CI runner, ...) : the members are extracted
+  again from the beginning of the container instead of failing with a
+  `FileNotFoundError` in `_load_container`
 
 ## [0.1.4] - 2025-02-22
 

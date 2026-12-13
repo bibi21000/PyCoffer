@@ -13,6 +13,7 @@ the marker then.
 import io
 import os
 from pathlib import Path
+import shutil
 import stat
 import struct
 import glob
@@ -844,6 +845,30 @@ def test_cleaner_never_removes_a_living_coffer(random_path):
             assert clean_orphans(random_path) == 0
             assert os.path.isdir(a.dirpath) and os.path.isdir(b.dirpath)
         assert a.read('x') == b'alive'
+
+
+def test_open_rebuilds_a_cleared_dir(monkeypatch, random_path):
+    """Something outside of this process (a cleaner of a shared tmpfs, ...)
+    removed the clear directory while the coffer was opening : the members
+    are extracted again in the rebuilt (and locked again) directory instead
+    of failing with a FileNotFoundError"""
+    fname = os.path.join(random_path, 'rebuilt.coffer')
+    keys = CofferStore.gen_params()
+    with CofferStore(fname, mode='w', temp_dir=random_path, **keys) as ff:
+        ff.write(MARKER * 8, MARKER_NAME)
+    real_load = CofferStore._load_container
+    wiped = []
+
+    def load_and_vanish(self, dirpath, tff):
+        wiped.append(dirpath)
+        if len(wiped) == 1:
+            shutil.rmtree(dirpath)
+        return real_load(self, dirpath, tff)
+
+    monkeypatch.setattr(CofferStore, '_load_container', load_and_vanish)
+    with CofferStore(fname, mode='r', temp_dir=random_path, **keys) as ff:
+        assert ff.read(MARKER_NAME) == MARKER * 8
+    assert len(wiped) == 2 and wiped[0] == wiped[1]
 
 
 def test_cleaner_ignores_what_is_not_ours(random_path):
