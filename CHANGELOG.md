@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Add `pycoffer.pytest_plugin` : pytest fixtures (`plugin_contract`, `coffer_env`,
+  `coffer_open`, `coffer_type`, ...) and `validate_plugin()` to validate a third
+  party plugin against the contract of PyCoffer, on the `bank` and `store`
+  coffers. Opt-in (`addopts = "-p pycoffer.pytest_plugin"`), never loaded
+  automatically. Used by the PyCoffer-Plugins repository
 - Add the install scripts for the three OS (scripts/install-linux.sh,
   scripts/install-macos.sh, scripts/install-windows.ps1) : a user virtual
   environment, the install from pip and the command on the PATH. Add the
