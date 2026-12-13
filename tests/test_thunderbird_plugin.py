@@ -5,6 +5,7 @@
 import json
 import os
 import sqlite3
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -164,7 +165,8 @@ def test_thunderbird_profiles_base_platforms(monkeypatch):
         m.setattr(os, 'name', 'posix')
         m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
         assert Thunderbird.profiles_base().endswith(os.path.join('Library', 'Thunderbird'))
-    assert Thunderbird.profiles_base().endswith('.thunderbird')
+    if sys.platform.startswith('linux'):
+        assert Thunderbird.profiles_base().endswith('.thunderbird')
 
 def test_thunderbird_profiles_and_default(random_path, monkeypatch):
     base = os.path.join(random_path, 'tb')
