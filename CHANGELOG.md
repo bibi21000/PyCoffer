@@ -21,10 +21,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   jobs : `runtime-windows-aarch64` (free `windows-11-arm` runner) and
   `runtime-macos-x86_64` (free `macos-15-intel` label, the last Intel
   image)
-- Add the `tests.yml` workflow : the core pytest subset (coffers, survival
+- Add the `tests-windows.yml` and `tests-macos.yml` workflows (one per OS,
+  one dynamic badge each) : the core pytest subset (coffers, survival
   contracts, layer 2) runs on the native `windows-latest` and `macos-latest`
-  runners (free for public repositories) - the POSIX-only tests stay on
-  CircleCI (see MULTIOS.md)
+  runners (macOS on both architectures), free for public repositories - the
+  POSIX-only tests stay on CircleCI (see MULTIOS.md)
 - Add the multi-OS badges (tests, runtime, extractor, binaries) in the README
   with a pointer to MULTIOS.md
 - Add the `addresses` category to the chrome, opera and firefox plugins : the

@@ -1,10 +1,12 @@
-# Core pytest subset on the native Windows and macOS runners (free standard
-# runners on this public repository). The FULL suite stays on CircleCI :
+# Core pytest subset on the native Windows runners (free standard runners on
+# this public repository). One workflow per OS : the badge of this file is
+# the "Windows" state of the tests. The FULL suite stays on CircleCI :
 # several tests need POSIX-only features (geteuid, /proc, signal.SIGHUP,
 # mode 600 asserts - see MULTIOS.md). This subset is the cross-OS smoke of
 # the coffer core, the survival contracts and the layer 2 builder : it is
-# the first line of defense against a Windows/macOS-only regression.
-name: tests
+# the first line of defense against a Windows-only regression. The arm64
+# Windows path (wheels, runtime) is proven by runtime.yml.
+name: tests-windows
 
 on:
   push:
@@ -14,12 +16,8 @@ on:
 
 jobs:
   core:
-    name: pytest-core-${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-latest, macos-latest]
+    name: pytest-core-windows
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -30,5 +28,5 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install cofferfile@git+https://github.com/bibi21000/CofferFile fernetfile@git+https://github.com/bibi21000/FernetFile naclfile@git+https://github.com/bibi21000/NaclFile aesfile@git+https://github.com/bibi21000/AesFile tinkfile@git+https://github.com/bibi21000/TinkFile
           python -m pip install -e ".[cli,fido,test]"
-      - name: Run the core suite on ${{ matrix.os }}
+      - name: Run the core suite on Windows
         run: pytest tests/test_coffer.py tests/test_store.py tests/test_bank.py tests/test_null.py tests/test_market.py tests/test_contract.py tests/test_vectors.py tests/test_runtime.py

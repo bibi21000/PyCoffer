@@ -50,12 +50,14 @@ isolées :
 
 - **La suite de tests complète** : CircleCI (Python 3.9 → 3.12, lint, bandit,
   codecov, job `survival` avec drill complet) tourne dans des conteneurs
-  `cimg/python` — Linux uniquement. Le workflow GitHub Actions `tests.yml`
-  fait tourner un **sous-ensemble cœur** (coffers, contrats survival, layer 2)
-  sur les runners natifs `windows-latest` et `macos-latest` (gratuits pour un
-  dépôt public) ; les tests POSIX-only (geteuid, /proc, SIGHUP, assert mode
-  600) restent réservés à Linux. Les runners Windows/macOS ne prouvent donc
-  que ce chemin cœur + le chemin survival (runtime + pyz + roundtrip).
+  `cimg/python` — Linux uniquement. Les workflows GitHub Actions
+  `tests-windows.yml` et `tests-macos.yml` (un par OS, un badge dynamique
+  chacun) font tourner un **sous-ensemble cœur** (coffers, contrats survival,
+  layer 2) sur les runners natifs `windows-latest` et `macos-latest`
+  (macOS sur ses deux architectures, gratuits pour un dépôt public) ; les
+  tests POSIX-only (geteuid, /proc, SIGHUP, assert mode 600) restent
+  réservés à Linux. Les runners Windows/macOS ne prouvent donc que ce chemin
+  cœur + le chemin survival (runtime + pyz + roundtrip).
 - **Les plugins navigateurs** : les branches Windows (`APPDATA`,
   `LOCALAPPDATA`) et macOS (`~/Library/Application Support`) ne sont jamais
   exécutées par les tests ; elles peuvent donc casser sans le savoir.
@@ -128,9 +130,9 @@ isolées :
    dépend des trois jobs). Musl.cc est notoirement instable : basculer sur un
    miroir, un `zig cc -target x86_64-linux-musl`, ou `musl-cross-make`.
 2. ✅ **Fait** : un job `pytest` cœur tourne désormais sur `windows-latest` et
-   `macos-latest` (workflow `tests.yml`), sans fcntl/geteuid/proc ; le coût de
-   maintenance reste nul tant que les tests non portables restent hors du
-   sous-ensemble.
+   `macos-latest` (workflows `tests-windows.yml` / `tests-macos.yml`, un
+   badge dynamique par OS), sans fcntl/geteuid/proc ; le coût de maintenance
+   reste nul tant que les tests non portables restent hors du sous-ensemble.
 3. **Marquer les tests non portables** avec
    `@pytest.mark.skipif(os.name == 'nt', ...)` (ou un marker `posix_only`
    déclaré dans `conftest.py`) pour que la suite soit prête si un jour elle
@@ -140,11 +142,11 @@ isolées :
    gratuit `windows-11-arm` et `runtime-macos-x86_64` sur le label gratuit
    `macos-15-intel` (dernière image Intel : retrait prévu vers août 2027,
    basculer alors sur Rosetta depuis les runners ARM).
-5. **Documenter la matrice réelle de support** (README ou `docs/usage/`) :
-   « suite complète sur Linux (CircleCI) ; sous-ensemble cœur sur
-   Windows/macOS (`tests.yml`) ; runtimes des 3 OS × 2 machines prouvés sur
-   runners natifs (`runtime.yml`). » Cela rend le classifier `OS Independent`
-   honnête.
+5. ✅ **Fait** : la matrice réelle de support est dans le README (badges
+   dynamiques par OS : CircleCI pour la suite complète Linux,
+   `tests-windows`/`tests-macos` pour le sous-ensemble cœur,
+   `runtime`/`extractor`/`binaries` pour le chemin survival) avec un renvoi
+   vers ce rapport.
 
 ## Conclusion
 
