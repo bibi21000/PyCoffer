@@ -48,9 +48,10 @@ def test_vivaldi_lib(vivaldi_base, random_path):
 
 def test_vivaldi_profiles(vivaldi_base, monkeypatch, random_path):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.delenv('LOCALAPPDATA', raising=False)
     monkeypatch.setattr(os, 'name', 'posix')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     assert Vivaldi().base_dir() == vivaldi_base
     assert Vivaldi().default_profile() == os.path.join(vivaldi_base, 'Default')
     profiles = Vivaldi().profiles()
@@ -65,13 +66,14 @@ def test_vivaldi_profiles(vivaldi_base, monkeypatch, random_path):
 ])
 def test_vivaldi_base_dirs(monkeypatch, random_path, platform, expected):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.delenv('LOCALAPPDATA', raising=False)
     if platform == 'nt':
         monkeypatch.setattr(os, 'name', 'nt')
     elif platform == 'darwin':
         monkeypatch.setattr(os, 'name', 'posix')
-        monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'))
+        monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
     else:
         monkeypatch.setattr(os, 'name', 'posix')
-        monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+        monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     assert Vivaldi().base_dir() == os.path.join(random_path, expected)

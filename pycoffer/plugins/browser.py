@@ -680,7 +680,7 @@ class ChromiumBrowser(Browser):
                      'date_added': chrome_time(node.get('date_added'))}, replace=replace)
                 count += 1
             elif node.get('type') == 'folder':
-                sub = os.path.join(folder, node.get('name', '')) if folder else node.get('name', '')
+                sub = folder + '/' + node.get('name', '') if folder else node.get('name', '')
                 for child in node.get('children', []):
                     walk(child, sub)
 

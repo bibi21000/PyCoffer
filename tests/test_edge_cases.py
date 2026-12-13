@@ -188,7 +188,7 @@ def test_chrome_default_profile_platforms(monkeypatch):
             os.path.join('LAD', 'Google', 'Chrome', 'User Data', 'Default'))
     with monkeypatch.context() as m:
         m.setattr(os, 'name', 'posix')
-        m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'))
+        m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
         assert 'Library/Application Support/Google/Chrome/Default' in plg.default_profile()
     assert plg.default_profile().endswith(os.path.join('.config', 'google-chrome', 'Default'))
 
@@ -202,7 +202,7 @@ def test_opera_default_profile_platforms(monkeypatch):
             os.path.join('RAD', 'Opera Software', 'Opera Stable'))
     with monkeypatch.context() as m:
         m.setattr(os, 'name', 'posix')
-        m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'))
+        m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
         assert 'com.operasoftware.Opera' in plg.default_profile()
     assert plg.default_profile().endswith(os.path.join('.config', 'opera'))
 
@@ -218,7 +218,7 @@ def test_firefox_profiles_base_platforms(monkeypatch):
         assert Firefox.profiles_base().endswith(os.path.join('RAD', 'Mozilla', 'Firefox'))
     with monkeypatch.context() as m:
         m.setattr(os, 'name', 'posix')
-        m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'))
+        m.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
         assert 'Library/Application Support/Firefox' in Firefox.profiles_base()
     assert Firefox.profiles_base().endswith(os.path.join('.mozilla', 'firefox'))
 

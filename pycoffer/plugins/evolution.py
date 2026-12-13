@@ -124,7 +124,7 @@ class Evolution(Browser):
 
     def _import_mbox(self, full, base, replace=True):
         """Import one mbox file as a mail entry named from its folder"""
-        arcname = os.path.relpath(full, base)
+        arcname = os.path.relpath(full, base).replace(os.sep, '/')
         with open(full, 'rb') as f:
             content = f.read()
         messages = content.count(b'\nFrom ') \
