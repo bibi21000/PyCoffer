@@ -177,13 +177,13 @@ jobs:
           name: Prepare the aarch64 runtime
           command: |
             pycoffer runtime -p linux -d /tmp/runtimes
-            grep -q 'machine : aarch64' /tmp/runtimes/runtime-linux/RUNTIME.txt
-            grep -q 'aarch64-unknown-linux-gnu' /tmp/runtimes/runtime-linux/RUNTIME.txt
+            grep -q 'machine : aarch64' /tmp/runtimes/runtime-linux-aarch64/RUNTIME.txt
+            grep -q 'aarch64-unknown-linux-gnu' /tmp/runtimes/runtime-linux-aarch64/RUNTIME.txt
       - run:
           name: The pyz runs through the aarch64 runtime
           command: |
             pycoffer pyz /tmp/runtimes
-            /tmp/runtimes/runtime-linux/bin/python3 -s -B \
+            /tmp/runtimes/runtime-linux-aarch64/bin/python3 -s -B \
               /tmp/runtimes/pycoffer.pyz --help | grep -q survival
       - run:
           name: A foreign machine is refused before any download
