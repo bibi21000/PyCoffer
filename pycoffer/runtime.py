@@ -3,10 +3,12 @@
 
 The key carries, next to the layer 3 extractor :
 
-- one ``runtime-<os>/`` directory per supported OS : a portable CPython
-  (from the python-build-standalone project, astral-sh) with the native
-  wheels installed inside (PyNaCl, zstandard, ...). The runtimes are
-  downloaded and prepared **at key build time**, on a connected machine.
+- one ``runtime-<os>/`` directory per supported OS (and
+  ``runtime-<os>-<machine>/`` for the non default machines) : a portable
+  CPython (from the python-build-standalone project, astral-sh) with the
+  native wheels installed inside (PyNaCl, zstandard, ...). The runtimes
+  are downloaded and prepared **at key build time**, on a connected
+  machine.
 - one ``pycoffer.pyz`` : a thin zipapp (PEP 441) holding the pure Python
   code of pycoffer only. One single file for every OS, checksummable on
   paper, run by any of the embedded runtimes :
@@ -28,6 +30,7 @@ __email__ = 'bibi21000@gmail.com'
 import datetime
 import json
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -50,18 +53,58 @@ PYZ_MAIN = 'from pycoffer.main import cli\ncli()\n'
 
 RUNTIMES = {
     'linux': {
-        'asset': 'x86_64-unknown-linux-gnu',
+        'assets': {
+            'x86_64': 'x86_64-unknown-linux-gnu',
+            'aarch64': 'aarch64-unknown-linux-gnu',
+        },
+        'default_machine': 'x86_64',
         'python': ('bin', 'python3'),
     },
     'windows': {
-        'asset': 'x86_64-pc-windows-msvc',
+        'assets': {
+            'x86_64': 'x86_64-pc-windows-msvc',
+            'aarch64': 'aarch64-pc-windows-msvc',
+        },
+        'default_machine': 'x86_64',
         'python': ('python.exe',),
     },
     'macos': {
-        'asset': 'aarch64-apple-darwin',
+        'assets': {
+            'aarch64': 'aarch64-apple-darwin',
+            'x86_64': 'x86_64-apple-darwin',
+        },
+        'default_machine': 'aarch64',
         'python': ('bin', 'python3'),
     },
 }
+"""Per platform : the PBS asset of every supported machine, the machine
+used by default (the one which keeps the legacy ``runtime-<os>`` name)
+and the layout of the interpreter inside the runtime."""
+
+MACHINE_ALIASES = {
+    'amd64': 'x86_64',
+    'x86_64': 'x86_64',
+    'arm64': 'aarch64',
+    'aarch64': 'aarch64',
+}
+"""platform.machine() (host) -> the machine names of RUNTIMES."""
+
+
+def host_machine():
+    """The machine of the host, normalized (x86_64 or aarch64)."""
+    raw = platform.machine().lower() or 'unknown'
+    return MACHINE_ALIASES.get(raw, raw)
+
+
+def runtime_dir(platform, machine=None):
+    """The directory name of a runtime : ``runtime-<platform>`` for the
+    default machine of the platform (the legacy name),
+    ``runtime-<platform>-<machine>`` for the others."""
+    spec = RUNTIMES[platform]
+    machine = machine or spec['default_machine']
+    if machine == spec['default_machine']:
+        return f'runtime-{platform}'
+    return f'runtime-{platform}-{machine}'
 
 HOSTS = {
     'linux': 'linux',
@@ -191,19 +234,27 @@ def _github_request(url, timeout):
         return urllib.request.urlopen(url, timeout=timeout)
 
 
-def resolve_asset(platform, release=None, python_version='3.12'):
+def resolve_asset(platform, release=None, python_version='3.12',
+        machine=None):
     """The name of the install_only_stripped asset of a PBS release.
 
     Picks the most recent **stable** CPython of ``python_version`` for the
-    platform (pre-releases a/b/rc are ignored)."""
+    platform and its machine (default : the default machine of the
+    platform ; pre-releases a/b/rc are ignored)."""
     spec = RUNTIMES[platform]
+    machine = machine or spec['default_machine']
+    asset = spec['assets'].get(machine)
+    if asset is None:
+        raise RuntimeError_(
+            f'no runtime machine {machine} for {platform} : available : '
+            f'{", ".join(sorted(spec["assets"]))}')
     release = release or PBS_RELEASE
     url = f'{PBS_URL}/releases/tags/{release}'
     with _github_request(url, 60) as f:
         assets = json.load(f).get('assets', [])
     stable = re.compile(
         rf'^cpython-{re.escape(python_version)}\.\d+\+'
-        rf'.*-{re.escape(spec["asset"])}-install_only_stripped\.tar\.gz$')
+        rf'.*-{re.escape(asset)}-install_only_stripped\.tar\.gz$')
     # A stable version is only digits and dots : the letters of a
     # pre-release (3.12.0rc1) are refused. Substring matching is not an
     # option : 'rc' is inside 'aarch64' and would refuse every macos
@@ -212,13 +263,13 @@ def resolve_asset(platform, release=None, python_version='3.12'):
     if not wanted:
         raise RuntimeError_(
             f'no cpython {python_version} runtime for {platform} '
-            f'in the release {release}')
+            f'({machine}) in the release {release}')
     return max(wanted)
 
 
 def make_runtime(platform, dest, release=None, python_version='3.12',
-        wheels=None):
-    """Download a portable CPython and prepare ``dest/runtime-<platform>``.
+        wheels=None, machine=None):
+    """Download a portable CPython and prepare the runtime directory.
 
     Downloads the ``install_only_stripped`` archive of the pinned
     python-build-standalone release, installs the native wheels inside
@@ -226,7 +277,11 @@ def make_runtime(platform, dest, release=None, python_version='3.12',
     Needs a network connection : the key itself stays offline.
 
     The runtime of a platform must be prepared **on this platform** : the
-    downloaded interpreter and its pip cannot run on another host.
+    downloaded interpreter and its pip cannot run on another host. It
+    must also be prepared for the machine of the host : an interpreter of
+    another machine cannot run either (default : the machine of this
+    host). The runtime of the default machine of the platform goes to
+    ``runtime-<platform>``, the others to ``runtime-<platform>-<machine>``.
 
     :returns: the path of the runtime directory."""
     host = host_platform()
@@ -235,13 +290,19 @@ def make_runtime(platform, dest, release=None, python_version='3.12',
             f'the runtime-{platform} must be prepared on {platform} '
             f'(this host is {host}) : its interpreter and its pip '
             'cannot run here')
+    machine = machine or host_machine()
+    if machine != host_machine():
+        raise RuntimeError_(
+            f'the runtime-{platform} for {machine} must be prepared on a '
+            f'{machine} host (this host is {host_machine()}) : its '
+            'interpreter and its pip cannot run here')
     spec = RUNTIMES[platform]
     release = release or PBS_RELEASE
     asset = resolve_asset(platform, release=release,
-        python_version=python_version)
+        python_version=python_version, machine=machine)
     url = f'{PBS_DOWNLOAD_URL}/{release}/{asset}'
     wheels = WHEELS if wheels is None else list(wheels)
-    runtime = os.path.join(dest, f'runtime-{platform}')
+    runtime = os.path.join(dest, runtime_dir(platform, machine))
     with tempfile.TemporaryDirectory(prefix='pycoffer-runtime-') as tmp:
         archive = os.path.join(tmp, asset)
         with urllib.request.urlopen(url, timeout=600) as resp, \
@@ -281,6 +342,7 @@ def make_runtime(platform, dest, release=None, python_version='3.12',
         now = datetime.datetime.now(datetime.timezone.utc)
         f.write('pycoffer portable runtime (layer 2, SURVIVAL_KEY.md D1)\n')
         f.write(f'platform : {platform}\n')
+        f.write(f'machine : {machine}\n')
         f.write(f'release : python-build-standalone {release}\n')
         f.write(f'asset : {asset}\n')
         f.write(f'built : {now.strftime("%Y-%m-%d %H:%M:%S UTC")}\n')

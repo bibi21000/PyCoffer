@@ -127,6 +127,12 @@ def pyz(dest):
 @click.option('-p', '--platform', 'platform_', default='linux',
     type=click.Choice(sorted(RUNTIMES)), show_default=True,
     help='The target platform of the runtime.')
+@click.option('-m', '--machine', default=None,
+    help='The target machine of the runtime (default : the machine of '
+         'this host). Available : x86_64 and aarch64 for every platform '
+         '(see RUNTIMES in pycoffer/runtime.py). The default machine of '
+         'the platform goes to runtime-<platform>, the others to '
+         'runtime-<platform>-<machine>.')
 @click.option('-d', '--dest', required=True,
     type=click.Path(file_okay=False, dir_okay=True),
     help='The directory which receives runtime-<platform>.')
@@ -134,10 +140,10 @@ def pyz(dest):
     help='The python-build-standalone release (default : the pinned one).')
 @click.option('--python-version', default='3.12', show_default=True,
     help='The CPython minor version of the runtime.')
-def runtime(platform_, dest, release, python_version):
+def runtime(platform_, machine, dest, release, python_version):
     try:
         path = make_runtime(platform_, dest, release=release,
-            python_version=python_version)
+            python_version=python_version, machine=machine)
     except RuntimeError_ as exc:
         raise click.ClickException(str(exc)) from None
     click.echo(f'runtime {platform_} prepared in {path}')

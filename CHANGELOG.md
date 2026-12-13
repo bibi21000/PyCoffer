@@ -9,6 +9,15 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- Multi-machine portable runtimes : `RUNTIMES` carries an `x86_64` and an
+  `aarch64` asset per platform (ARM64 Windows, ARM64 Linux and Intel Macs
+  included). The asset follows the machine of the host (`pycoffer runtime
+  -m/--machine` to force it) and a foreign machine refuses to build there.
+  The default machine of a platform keeps the legacy `runtime-<os>` name,
+  the others go to `runtime-<os>-<machine>` (copied as-is on the key by
+  `survival build/update --runtimes`). Proven on CI : CircleCI
+  `runtime-arm64` job (native ARM runner) and the `assets` job of
+  `runtime.yml` (every combo resolves in the pinned release)
 - Add the `addresses` category to the chrome, opera and firefox plugins : the
   saved addresses and identity (autofill profiles) of the browser
 - Add Fido2 (experimental)

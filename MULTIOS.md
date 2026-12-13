@@ -82,13 +82,19 @@ isolées :
 
 ## 4. Trous de couverture à connaître
 
-- **`RUNTIMES` n'a qu'un asset par OS** (`pycoffer/runtime.py:51`) :
-  - `linux` : `x86_64-unknown-linux-gnu` uniquement — pas d'aarch64, pas de
-    musl statique (alors que D1 de SURVIVAL_KEY.md prévoit « musl-static
-    Linux ») ;
-  - `windows` : `x86_64-pc-windows-msvc` uniquement — pas d'ARM64 ;
-  - `macos` : `aarch64-apple-darwin` uniquement — **les Mac Intel ne sont pas
-    couverts** par les runtimes embarqués (l'extracteur, lui, est universal).
+- **`RUNTIMES` couvre désormais deux machines par OS** (`pycoffer/runtime.py`) :
+  `x86_64` et `aarch64` pour linux, windows et macos (ARM64 Windows, ARM64
+  Linux et Mac Intel inclus). L'asset suit la machine de l'hôte
+  (`-m/--machine` pour forcer) et le runtime d'une machine étrangère refuse
+  de se construire (son interpréteur ne peut pas tourner ici) — un runtime
+  Mac Intel ne peut donc être préparé que sur un Mac Intel. Le répertoire
+  garde le nom historique `runtime-<os>` pour la machine par défaut (x86_64
+  pour linux/windows, aarch64 pour macos), les autres sont
+  `runtime-<os>-<machine>`. Pas de musl statique pour l'instant (D1 de
+  SURVIVAL_KEY.md le mentionne) ; testé sur CircleCI par le job
+  `runtime-arm64` (runner ARM natif) et sur GitHub Actions par le job
+  `assets` de `runtime.yml` (résolution des 6 combos dans la release
+  épinglée).
 - **Nuitka / `pycoffer_static.bin`** : build Linux uniquement, binaire lié à
   la libc, rétrogradé « confort optionnel » (L2 de SURVIVAL_KEY.md). Rien à
   faire.
