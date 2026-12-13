@@ -35,9 +35,8 @@ l'extracteur, ces plateformes restent couvertes automatiquement.
 Côté code, les adaptations nécessaires existent déjà et sont correctement
 isolées :
 
-- chemins des profils navigateurs pour `nt` et `Darwin`
-  (`pycoffer/plugins/firefox.py:78`, `chrome.py:66`, `opera.py:67`,
-  `thunderbird.py:76`) ;
+- chemins des profils navigateurs pour `nt` et `Darwin` (voir §7 : l'audit
+détaillé des plugins par OS) ;
 - `fsync` de répertoire impossible sous Windows (`pycoffer/__init__.py:819`) ;
 - signaux : `SIGHUP` n'existe pas sous Windows, c'est géré par
   `getattr(signal, name, None)` (`pycoffer/__init__.py:388`) ;
@@ -148,13 +147,83 @@ isolées :
    `runtime`/`extractor`/`binaries` pour le chemin survival) avec un renvoi
    vers ce rapport.
 
+## 7. Plugins navigateurs et messagerie : audit des 3 OS (2026-12-13)
+
+### 7.1 Plugins existants : les 3 OS étaient déjà couverts
+
+Les 4 plugins existants déclarent déjà les bons chemins pour les 3 OS
+(vérifiés contre les documentations officielles des produits) :
+
+| Plugin | Windows | macOS | Linux |
+|---|---|---|---|
+| `chrome` | `%LOCALAPPDATA%\Google\Chrome\User Data` | `~/Library/Application Support/Google/Chrome` | `~/.config/google-chrome` |
+| `opera` | `%APPDATA%\Opera Software\Opera Stable` | `~/Library/Application Support/com.operasoftware.Opera` | `~/.config/opera` |
+| `firefox` | `%APPDATA%\Mozilla\Firefox` | `~/Library/Application Support/Firefox` | `~/.mozilla/firefox` |
+| `thunderbird` | `%APPDATA%\Thunderbird` | `~/Library/Thunderbird` | `~/.thunderbird` |
+
+Le code d'analyse (sqlite3, json, csv) est de la stdlib pure : il se comporte
+pareil partout. Le vrai facteur limitant n'est donc **pas** le code Python :
+
+- **Windows** : les bases sqlite (`Web Data`, `History`, ...) sont verrouillées
+  tant que le navigateur tourne (copier le profil avant l'import) ; pas de
+  `fcntl` donc pas de nettoyage des répertoires clear orphelins (P-11, déjà
+  documenté au §3) ;
+- **macOS** : le TCC (transparency, consent and control) peut refuser la
+  lecture de certains répertoires au terminal (Full Disk Access à donner une
+  fois) ;
+- **Linux** : rien de particulier.
+
+### 7.2 Nouveaux plugins (cette session)
+
+Tous partagent les importeurs Chromium (`ChromiumBrowser`, profils
+Default/Profile N) ou les importeurs mail mbox déjà éprouvés par Thunderbird :
+
+| Plugin | Famille | Windows | macOS | Linux | Catégories |
+|---|---|---|---|---|---|
+| `edge` | Chromium | oui | oui | oui | bookmarks, passwords, addresses, autofill, history, search, preferences, extensions |
+| `brave` | Chromium | oui | oui | oui | idem edge |
+| `vivaldi` | Chromium | oui | oui | oui | idem edge |
+| `chromium` | Chromium | oui | oui | oui | idem edge |
+| `safari` | Apple | non (fini en 2012) | oui | non | bookmarks, history |
+| `applemail` | Apple | non | oui | non | mail (boîtes mbox locales) |
+| `evolution` | GNOME | non | non | oui | mail (dossiers mbox) |
+
+Limites assumées, documentées dans les docstrings :
+
+- `safari` : les mots de passe sont dans le trousseau système (aucun export
+  possible), l'auto-remplissage est dans des conteneurs protégés (TCC) ; la
+  lecture de `~/Library/Safari` demande le Full Disk Access ;
+- `applemail` : les caches IMAP sont des fichiers `.eml` individuels (pas des
+  mbox) et les réglages de comptes sont dans le trousseau ; seules les boîtes
+  locales `.mbox` sont importées ; Full Disk Access requis ;
+- `evolution` : les carnets d'adresses et calendriers appartiennent à
+  Evolution Data Server, dont les formats disque changent selon les versions.
+
+### 7.3 Clients non couverts (volontairement)
+
+- **Microsoft Outlook** : le courrier est dans des fichiers PST/OST
+  propriétaires (parser lourd, aucune raison d'ajouter une dépendance) ;
+- **KMail** : les données passent par Akonadi (serveur + base MySQL) ;
+- **Mutt/Neomutt** : maildir (un fichier par message), incompatible avec
+  l'importeur mbox ; possible un jour si besoin.
+
+### 7.4 Preuve en CI
+
+Les tests des plugins (nouveaux et existants) construisent des profils
+factices avec la seule stdlib et simulent la plateforme (`os.name`,
+`os.uname`) : ils tournent à l'identique partout. Ils sont exécutés par les
+workflows `tests-windows` et `tests-macos` en plus de la suite CircleCI : les
+chemins des 3 OS sont donc **prouvés à chaque push**.
+
 ## Conclusion
 
 En tant que développeur Linux-only, tu es **déjà bien couvert** : le chemin
 critique multi-OS (clé de survie : extracteur, runtimes, pyz, drill) est
 prouvé automatiquement par des runners natifs à chaque push sur `main`, et les
-adaptations Windows/macOS du code noyau existent et sont isolées. Les angles
-morts réels sont la suite de tests (Linux only), les plugins navigateurs
-(branches non testées) et les runtimes portables (un seul asset/OS). Aucune
+adaptations Windows/macOS du code noyau existent et sont isolées. Les plugins
+navigateurs et messagerie (11 produits à présent) sont audités par OS (§7) et
+leurs tests tournent désormais sur les 3 OS. Les angles morts réels restants
+sont la suite de tests complète (Linux only, par choix : tests POSIX-only) et
+les runtimes portables (un seul asset/OS). Aucune
 urgence côté Windows/macOS ; le seul feu rouge actuel est l'infrastructure
 musl.cc du job `binaries` Linux.

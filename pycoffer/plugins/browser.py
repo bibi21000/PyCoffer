@@ -14,6 +14,7 @@ import datetime
 import json
 import logging
 import os
+import re
 import shutil
 import sqlite3
 import tempfile
@@ -692,6 +693,36 @@ class ChromiumBrowser(Browser):
                  'description': manifest.get('description', '')}, replace=replace)
             count += 1
         return count
+
+
+class ChromiumProfileBrowser(ChromiumBrowser):
+    """A Chromium browser whose profiles are the Default and Profile N
+    directories of its base dir (Chrome, Edge, Brave, Vivaldi, Chromium)"""
+
+    def default_profile(self):
+        """Return the path of the default profile for this platform (or None)"""
+        return os.path.join(self.base_dir(), 'Default')
+
+    def profiles(self):
+        """Return the profiles of the current user (or an empty list)
+
+        A profile is a directory of the base dir holding profile data
+        (Preferences, History or Bookmarks) or named like the browser names
+        them (Default, Profile N)."""
+        base = self.base_dir()
+        if not os.path.isdir(base):
+            return []
+        ret = []
+        for name in sorted(os.listdir(base)):
+            path = os.path.join(base, name)
+            if not os.path.isdir(path):
+                continue
+            if name == 'Default' or re.match(r'^Profile \d+$', name) is not None or any(
+                os.path.exists(os.path.join(path, f))
+                for f in ('Preferences', 'History', 'Bookmarks')
+            ):
+                ret.append(path)
+        return ret
 
 
 def build_cli(plugin_cls, plugin_name):
