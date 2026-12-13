@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
   contracts, layer 2) runs on the native `windows-latest` and `macos-latest`
   runners (free for public repositories) - the POSIX-only tests stay on
   CircleCI (see MULTIOS.md)
+- Add the multi-OS badges (tests, runtime, extractor, binaries) in the README
+  with a pointer to MULTIOS.md
 - Add the `addresses` category to the chrome, opera and firefox plugins : the
   saved addresses and identity (autofill profiles) of the browser
 - Add Fido2 (experimental)
