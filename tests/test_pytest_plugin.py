@@ -179,9 +179,8 @@ def test_validate_broken_reports_all_together(register):
     register(FakeEntryPoint('broken', __name__ + ':BrokenPlugin', BrokenPlugin))
     problems = pytest_plugin_module.validate_plugin('broken')
     assert any('desc' in problem for problem in problems)
-    assert any("not in '.plugins/'" in problem for problem in problems)
+    assert any("limited to '.plugins/'" in problem for problem in problems)
     assert any('declares no store_classes' in problem for problem in problems)
-    assert any('Loading' in problem and 'forbidden' in problem for problem in problems)
 
 
 def test_validate_load_failure(register):

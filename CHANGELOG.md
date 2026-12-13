@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
+- The plugins can only read and write in their own space : `FilePlugin.check_space()`
+  (enforced when a coffer loads a plugin, and when a profile validates its steps)
+  refuses an `arcname` outside `.plugins/`, one which escapes it with `..`, and
+  any `arcname` which clashes with the space of another plugin (its arcname, its
+  `<arcname>.json` manifest or everything below it)
 - Add `pycoffer.pytest_plugin` : pytest fixtures (`plugin_contract`, `coffer_env`,
   `coffer_open`, `coffer_type`, ...) and `validate_plugin()` to validate a third
   party plugin against the contract of PyCoffer, on the `bank` and `store`

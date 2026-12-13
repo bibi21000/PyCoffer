@@ -42,7 +42,6 @@ __email__ = 'bibi21000@gmail.com'
 
 import io
 import json
-import logging
 import os
 import shutil
 import sys
@@ -56,8 +55,6 @@ from pycoffer.plugins import (
     PluginError,
     ProfileInterface,
 )
-
-log = logging.getLogger(__name__)
 
 try:
     import pytest
@@ -178,20 +175,11 @@ def _check_store(plgcls, name, problems, coffer_types):
     arcname = plgcls.arcname
     if not arcname:
         problems.append(f"The plugin {name!r} has no arcname")
-    elif not arcname.startswith('.plugins/'):
-        problems.append(f"The arcname {arcname!r} of the plugin {name!r} is not in '.plugins/'")
-    for ep in _entry_points(GROUP):
-        if ep.name == name:
-            continue
+    else:
         try:
-            other = ep.load()
-        except Exception:  # a broken other plugin is not our problem
-            log.debug("Plugin %r failed to load", ep.name, exc_info=True)
-            continue
-        if (isinstance(other, type) and issubclass(other, FilePlugin)
-                and other.arcname == arcname):
-            problems.append(f"The arcname {arcname!r} of the plugin {name!r} "
-                f"is already used by the plugin {ep.name!r}")
+            FilePlugin.check_space(plgcls, name=name, group=GROUP)
+        except PluginError as exc:
+            problems.append(str(exc))
     store_classes = plgcls.store_classes
     if not store_classes:
         problems.append(f"The plugin {name!r} declares no store_classes")

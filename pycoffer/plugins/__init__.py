@@ -180,6 +180,15 @@ class AuthPlugin(Plugin):
         """Put info in config to authorize access"""
         raise NotImplementedError
 
+def _spaces_clash(first, second):
+    """True when the spaces of two arcnames overlap
+
+    The space of a plugin is its arcname, its manifest (``<arcname>.json``)
+    and everything below its arcname."""
+    return (first == second or first == second + '.json' or second == first + '.json'
+        or first.startswith(second + '/') or second.startswith(first + '/'))
+
+
 class FilePlugin(Plugin):
     """The File plugin class
     These plugins have access to a pickle arcname to store their datas.
@@ -197,6 +206,44 @@ class FilePlugin(Plugin):
     manifest = False
     """Write a human readable JSON manifest (``<arcname>.json``) in the coffer
     next to the pickle store, each time the store changes."""
+
+    PLUGIN_SPACE = '.plugins/'
+    """The only directory of the coffer where the plugins can store their data."""
+
+    @classmethod
+    def check_space(cls, plgcls, name=None, group='cofferfile.plugin'):
+        """Check that the plugin ``plgcls`` can only read and write in its own space.
+
+        The space of a plugin in the coffer is its ``arcname``, its manifest
+        (``<arcname>.json``) and everything below its ``arcname``. The
+        ``arcname`` itself must live in ``.plugins/`` (the space of the
+        plugins) : a plugin can never read nor write the data of the coffer
+        itself, of another plugin, nor anything outside ``.plugins/``.
+
+        Raises a :class:`PluginError` when the ``arcname`` is outside
+        ``.plugins/``, tries to escape it or clashes with the space of
+        another plugin of the ``group``."""
+        arcname = plgcls.arcname
+        if not arcname:
+            raise PluginError(f"Plugin {name!r} has no arcname")
+        if arcname != '.plugins' and not arcname.startswith(cls.PLUGIN_SPACE):
+            raise PluginError(f"Plugin {name!r} can't use the arcname {arcname!r} : "
+                f"the space of a plugin is limited to {cls.PLUGIN_SPACE!r}")
+        if '..' in arcname.split('/'):
+            raise PluginError(f"Plugin {name!r} can't use the arcname {arcname!r} : "
+                "'..' can't be used to escape the plugin space")
+        for ep in cls._imp_metadata.entry_points(group=group):
+            if ep.name == name:
+                continue
+            try:
+                other = ep.load()
+            except Exception:  # a broken other plugin is not our problem
+                log.debug("Plugin %r failed to load", ep.name, exc_info=True)
+                continue
+            if (isinstance(other, type) and issubclass(other, FilePlugin)
+                    and other.arcname and _spaces_clash(arcname, other.arcname)):
+                raise PluginError(f"Plugin {name!r} can't use the arcname {arcname!r} : "
+                    f"it clashes with the space of the plugin {ep.name!r} ({other.arcname!r})")
 
     def __init__(self):
         self._modified = False

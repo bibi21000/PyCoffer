@@ -8,6 +8,7 @@ import datetime
 import io
 import os
 import pickle
+import types
 from collections import OrderedDict
 from decimal import Decimal
 
@@ -26,6 +27,7 @@ from pycoffer.plugins import (
     PluginNotFoundError,
 )
 from pycoffer.plugins.password import Password, PasswordInfo, PasswordInfoPublic
+from pycoffer.plugins.dev import Dev as DevPlugin
 from pycoffer.safepickle import UnsafePickleError
 
 pytestmark = pytest.mark.filterwarnings('ignore::pycoffer.InsecureCofferWarning')
@@ -261,3 +263,114 @@ def test_plugin_unknown_category_is_a_clear_error(random_path, mocker):
             with ff.plugin('x'):
                 pass
     assert set(CATEGORIES) == {'coffer', 'file', 'other', 'auth'}
+
+
+# --------------------------------------------------------------------------
+# The space of a plugin : it can only read and write in its own space
+# --------------------------------------------------------------------------
+
+class _FakeEntryPoint:
+    """A stand-in for an importlib metadata entry point"""
+
+    def __init__(self, name, cls):
+        self.name = name
+        self._cls = cls
+
+    def load(self):
+        return self._cls
+
+
+class _SpacePlugin(FilePlugin):
+    """A well-behaved third party plugin, used as the plugin under test"""
+    desc = 'A plugin used to test the plugin space'
+    arcname = '.plugins/space'
+    store_classes = (PluginInfo,)
+
+
+def _only_ep(mocker, *plugins):
+    """Patch the entry points of the plugin group : only the given classes"""
+    eps = [_FakeEntryPoint('space', _SpacePlugin)]
+    eps += [_FakeEntryPoint(name, cls) for name, cls in plugins]
+    mocker.patch.object(Plugin, '_imp_metadata',
+        types.SimpleNamespace(entry_points=lambda group=None: eps))
+
+
+def test_every_builtin_plugin_stays_in_its_space():
+    from importlib.metadata import entry_points
+    for ep in entry_points(group='cofferfile.plugin'):
+        plgcls = ep.load()
+        if issubclass(plgcls, FilePlugin):
+            FilePlugin.check_space(plgcls, name=ep.name)
+
+
+@pytest.mark.parametrize('arcname, match', [
+    ('other/place', "space of a plugin is limited"),
+    ('plugins/space', "space of a plugin is limited"),
+    ('.pluginsx/space', "space of a plugin is limited"),
+    ('.plugins/../passwd', "can't be used to escape the plugin space"),
+    ('.plugins/space/../..', "can't be used to escape the plugin space"),
+])
+def test_arcname_outside_the_plugin_space_is_refused(arcname, match, random_path, mocker):
+    class Outside(_SpacePlugin):
+        pass
+    Outside.arcname = arcname
+
+    _only_ep(mocker)
+    with CofferNull(os.path.join(random_path, 'n.coffer'), mode='w') as ff:
+        mocker.patch.object(Plugin, 'collect', return_value=[Outside])
+        with pytest.raises(PluginError, match=match):
+            with ff.plugin('space'):
+                pass
+
+
+def test_arcname_clashing_with_another_plugin_is_refused(random_path, mocker):
+    from pycoffer.plugins.password import Password
+
+    class Thief(_SpacePlugin):
+        pass
+    Thief.arcname = Password.arcname
+
+    _only_ep(mocker, ('password', Password))
+    with CofferNull(os.path.join(random_path, 'n.coffer'), mode='w') as ff:
+        mocker.patch.object(Plugin, 'collect', return_value=[Thief])
+        with pytest.raises(PluginError, match='clashes with the space of the plugin'):
+            with ff.plugin('space'):
+                pass
+
+
+@pytest.mark.parametrize('arcname', [
+    '.plugins/passwd.json',
+    '.plugins/passwd/sub',
+])
+def test_arcname_touching_the_space_of_another_plugin_is_refused(arcname, mocker):
+    from pycoffer.plugins.password import Password
+
+    class Around(_SpacePlugin):
+        pass
+    Around.arcname = arcname
+
+    _only_ep(mocker, ('password', Password))
+    with pytest.raises(PluginError, match='clashes with the space'):
+        FilePlugin.check_space(Around, name='space')
+
+
+def test_arcname_below_another_plugin_is_refused(mocker):
+    class Under(_SpacePlugin):
+        arcname = '.plugins/dev/snippets'
+
+    _only_ep(mocker, ('dev', DevPlugin))
+    with pytest.raises(PluginError, match='clashes with the space'):
+        FilePlugin.check_space(Under, name='space')
+
+
+def test_profile_load_plugin_refuses_a_bad_space(mocker):
+    from pycoffer import profile as plib
+
+    class Outside(_SpacePlugin):
+        pass
+    Outside.arcname = 'outside'
+
+    _only_ep(mocker)
+    mocker.patch.object(Plugin, 'collect', return_value=[Outside])
+    with pytest.raises(plib.ProfileError, match="space of a plugin is limited"):
+        plib.load_plugin('space')

@@ -29,7 +29,7 @@ __email__ = 'bibi21000@gmail.com'
 import logging
 import os
 
-from .plugins import Plugin, PluginError, ProfileInterface
+from .plugins import FilePlugin, Plugin, PluginError, ProfileInterface
 
 log = logging.getLogger(__name__)
 
@@ -106,6 +106,8 @@ def load_plugin(name):
     plgcls = plgcls[0]
     try:
         Plugin.check(plgcls, name=name)
+        if issubclass(plgcls, FilePlugin):
+            FilePlugin.check_space(plgcls, name=name)
     except PluginError as exc:
         raise ProfileError(str(exc)) from exc
     if not issubclass(plgcls, ProfileInterface):

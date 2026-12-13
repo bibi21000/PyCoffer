@@ -46,7 +46,7 @@ from cofferfile import (
 from filelock import FileLock, Timeout
 
 from . import safepickle
-from .plugins import Plugin, PluginNotFoundError
+from .plugins import FilePlugin, Plugin, PluginNotFoundError
 
 _open = open
 
@@ -1326,7 +1326,9 @@ class Coffer:
         elif plg.category == 'file':
             with self._lock:
                 # These plugins have access to a pickle storage, restricted to
-                # the classes they declare (a coffer can be hostile)
+                # the classes they declare (a coffer can be hostile). They can
+                # only read and write in their own space (see FilePlugin).
+                FilePlugin.check_space(plgcls, name=name, group=group)
                 finfo = self._info(plg.arcname)
                 if self._exists(finfo) is True:
                     plg.store_load(self._pickle_load(finfo, allowed=plg.store_allowed()))
