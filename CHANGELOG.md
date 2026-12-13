@@ -95,6 +95,11 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Fixed
 
+- Normalize the entry names of the applemail, evolution, steam and dev
+  plugins and the bookmark folders to `/`, whatever the host OS (on Windows
+  they were stored with `\\`, making the coffers platform dependent)
+- The dev restore writes the text files byte for byte (no `\r\n`
+  translation on Windows)
 - Declare every dependency of the pip package (the published release only
   pulled `pyzstd` and `filelock` : `click`, `cofferfile`, `naclfile`,
   `aesfile` and `pyyaml` were missing, so `pip install pycoffer` produced a

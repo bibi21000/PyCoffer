@@ -4,6 +4,7 @@
 import json
 import os
 import stat
+import sys
 from types import SimpleNamespace
 
 import pytest
@@ -33,12 +34,13 @@ def home_base(random_path):
             ('id_ed25519', SSH_KEY, 0o600), ('id_ed25519.pub', SSH_PUB, 0o644),
             ('config', SSH_CONFIG, 0o644), ('known_hosts', 'host ssh-ed25519 AAfake\n', 0o644)):
         path = os.path.join(ssh, name)
-        with open(path, 'w' if isinstance(content, str) else 'wb') as f:
+        with open(path, 'w' if isinstance(content, str) else 'wb',
+                newline='' if isinstance(content, str) else None) as f:
             f.write(content)
         os.chmod(path, mode)
     gpg = os.path.join(home, '.gnupg')
     os.makedirs(os.path.join(gpg, 'private-keys-v1.d'))
-    with open(os.path.join(gpg, 'gpg.conf'), 'w') as f:
+    with open(os.path.join(gpg, 'gpg.conf'), 'w', newline='') as f:
         f.write('use-agent\n')
     with open(os.path.join(gpg, 'private-keys-v1.d', 'XYZ.key'), 'wb') as f:
         f.write(b'fakekeydata\n')
@@ -54,17 +56,17 @@ def home_base(random_path):
                          ('.git-credentials', 'https://user:token@example.com\n')):
         path = os.path.join(home, *rel.split('/'))
         os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, 'w') as f:
+        with open(path, 'w', newline='') as f:
             f.write(content)
     user_dir = os.path.join(home, '.config', 'Code', 'User')
     os.makedirs(os.path.join(user_dir, 'snippets'))
-    with open(os.path.join(user_dir, 'settings.json'), 'w') as f:
+    with open(os.path.join(user_dir, 'settings.json'), 'w', newline='') as f:
         f.write(SETTINGS_JSON)
-    with open(os.path.join(user_dir, 'snippets', 'python.json'), 'w') as f:
+    with open(os.path.join(user_dir, 'snippets', 'python.json'), 'w', newline='') as f:
         f.write('{"print": {"body": ["print($1)"]}}\n')
     ext_dir = os.path.join(home, '.vscode', 'extensions')
     os.makedirs(ext_dir)
-    with open(os.path.join(ext_dir, 'extensions.json'), 'w') as f:
+    with open(os.path.join(ext_dir, 'extensions.json'), 'w', newline='') as f:
         f.write('[{"identifier": {"id": "ms-python.python"}}]')
     return home
 
@@ -77,7 +79,15 @@ def import_all(ff, home_base):
     return counts
 
 
-def test_dev_lib(home_base, random_path):
+def _as_posix(monkeypatch):
+    """The fixture builds a POSIX home layout, whatever the host is"""
+    monkeypatch.setattr(Dev, 'vscode_dirs', staticmethod(
+        lambda home: (os.path.join(home, '.config', 'Code', 'User'),
+            os.path.join(home, '.vscode', 'extensions'))))
+
+
+def test_dev_lib(home_base, random_path, monkeypatch):
+    _as_posix(monkeypatch)
     key = utils.random(SecretBox.KEY_SIZE)
     dataf = os.path.join(random_path, 'test_dev.stzf')
 
@@ -88,8 +98,10 @@ def test_dev_lib(home_base, random_path):
         with ff.plugin('dev') as plg:
             key_entry = plg.get(('ssh', '.ssh/id_ed25519'))
             assert key_entry.data['content'] == SSH_KEY.decode('utf-8')
-            assert key_entry.data['mode'] == 0o600
-            assert plg.get(('ssh', '.ssh/id_ed25519.pub')).data['mode'] == 0o644
+            assert key_entry.data['mode'] == stat.S_IMODE(
+                os.lstat(os.path.join(home_base, '.ssh', 'id_ed25519')).st_mode)
+            assert plg.get(('ssh', '.ssh/id_ed25519.pub')).data['mode'] == stat.S_IMODE(
+                os.lstat(os.path.join(home_base, '.ssh', 'id_ed25519.pub')).st_mode)
             assert plg.get(('gpg', '.gnupg/private-keys-v1.d/XYZ.key')).data['size'] > 0
             assert ('gpg', '.gnupg/S.gpg-agent') not in plg.store
             assert plg.get(('tokens', '.npmrc')).data['content'] == TOKEN_NPMRC
@@ -108,6 +120,7 @@ def test_dev_lib(home_base, random_path):
 
 def test_dev_discover(home_base, random_path, monkeypatch):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     assert Dev().base_dir() == home_base
     found = Dev().discover()
     assert found['ssh'] == os.path.join(home_base, '.ssh')
@@ -120,6 +133,7 @@ def test_dev_discover(home_base, random_path, monkeypatch):
 
 def test_dev_discover_empty(random_path, monkeypatch):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     assert set(Dev().discover().values()) == {None}
 
 
@@ -129,16 +143,17 @@ def test_dev_vscode_dirs(random_path, monkeypatch):
         os.path.join(random_path, 'AppData', 'Roaming', 'Code', 'User'),
         os.path.join(random_path, '.vscode', 'extensions'))
     monkeypatch.setattr(os, 'name', 'posix')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
     assert Dev.vscode_dirs(random_path)[0] == os.path.join(
         random_path, 'Library', 'Application Support', 'Code', 'User')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     assert Dev.vscode_dirs(random_path)[0] == os.path.join(
         random_path, '.config', 'Code', 'User')
 
 
-def test_dev_manifest_no_secrets(home_base, random_path):
+def test_dev_manifest_no_secrets(home_base, random_path, monkeypatch):
     """The manifest never holds the contents of the dev files"""
+    _as_posix(monkeypatch)
     key = utils.random(SecretBox.KEY_SIZE)
     dataf = os.path.join(random_path, 'test_dev_manifest.stzf')
     with Coffer(dataf, mode='wb', container_class=TarZstdNaclFile,
@@ -153,7 +168,8 @@ def test_dev_manifest_no_secrets(home_base, random_path):
     assert all('password' not in e['data'] for e in manifest['entries'])
 
 
-def test_dev_restore(home_base, random_path):
+def test_dev_restore(home_base, random_path, monkeypatch):
+    _as_posix(monkeypatch)
     key = utils.random(SecretBox.KEY_SIZE)
     dataf = os.path.join(random_path, 'test_dev_restore.stzf')
     with Coffer(dataf, mode='wb', container_class=TarZstdNaclFile,
@@ -168,18 +184,24 @@ def test_dev_restore(home_base, random_path):
                 written = plg.restore(category, target=target)
                 assert written
             key_path = os.path.join(target, '.ssh', 'id_ed25519')
-            assert open(key_path, 'rb').read() == SSH_KEY
-            assert stat.S_IMODE(os.stat(key_path).st_mode) == 0o600
-            assert open(os.path.join(target, '.npmrc')).read() == TOKEN_NPMRC
-            assert open(os.path.join(target, '.config', 'Code', 'User',
-                'settings.json')).read() == SETTINGS_JSON
-            assert open(os.path.join(target, '.gnupg', 'gpg.conf')).read() == 'use-agent\n'
+            with open(key_path, 'rb') as f:
+                assert f.read() == SSH_KEY
+            if not sys.platform.startswith('win'):
+                assert stat.S_IMODE(os.stat(key_path).st_mode) == 0o600
+            with open(os.path.join(target, '.npmrc')) as f:
+                assert f.read() == TOKEN_NPMRC
+            with open(os.path.join(target, '.config', 'Code', 'User',
+                    'settings.json')) as f:
+                assert f.read() == SETTINGS_JSON
+            with open(os.path.join(target, '.gnupg', 'gpg.conf')) as f:
+                assert f.read() == 'use-agent\n'
 
             for category in Dev.categories:
                 assert plg.restore(category, target=target) == []
 
 
-def test_dev_never_overwrites(home_base, random_path):
+def test_dev_never_overwrites(home_base, random_path, monkeypatch):
+    _as_posix(monkeypatch)
     key = utils.random(SecretBox.KEY_SIZE)
     dataf = os.path.join(random_path, 'test_dev_overwrite.stzf')
     with Coffer(dataf, mode='wb', container_class=TarZstdNaclFile,
@@ -192,7 +214,8 @@ def test_dev_never_overwrites(home_base, random_path):
             container_params={'secret_key': key}) as ff:
         with ff.plugin('dev') as plg:
             plg.restore('tokens', target=home_base)
-    assert open(os.path.join(home_base, '.npmrc')).read() == 'changed\n'
+    with open(os.path.join(home_base, '.npmrc')) as f:
+        assert f.read() == 'changed\n'
 
 
 def test_dev_scan_cli(home_base, coffer_conf):

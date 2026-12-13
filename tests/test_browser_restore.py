@@ -243,6 +243,7 @@ def test_thunderbird_version(random_path):
 
 def test_applemail_version_not_detected_outside_macos(random_path, monkeypatch):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     assert AppleMail()._detect_version(random_path) is None
 
 

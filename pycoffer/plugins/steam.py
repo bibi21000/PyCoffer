@@ -187,7 +187,8 @@ class Steam(Browser):
             for name in files:
                 count += self._import_text_file(
                     os.path.join(walk_root, name), category,
-                    os.path.relpath(os.path.join(walk_root, name), base),
+                    os.path.relpath(
+                        os.path.join(walk_root, name), base).replace(os.sep, '/'),
                     replace=replace)
         return count
 

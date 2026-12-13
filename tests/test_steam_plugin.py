@@ -68,8 +68,9 @@ def test_steam_lib(steam_base, random_path):
 
 def test_steam_discover(steam_base, random_path, monkeypatch):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     assert Steam().base_dir() == steam_base
     assert Steam().discover() == {
         'config': steam_base, 'ssfn': steam_base, 'userdata': os.path.join(steam_base, 'userdata')}
@@ -78,8 +79,9 @@ def test_steam_discover(steam_base, random_path, monkeypatch):
 
 def test_steam_discover_empty(random_path, monkeypatch):
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'posix')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     root = os.path.join(random_path, '.local', 'share', 'Steam')
     os.makedirs(os.path.join(root, 'steamapps'))
     assert Steam().discover() == {'config': None, 'ssfn': None, 'userdata': None}
@@ -89,15 +91,16 @@ def test_steam_discover_empty(random_path, monkeypatch):
 def test_steam_base_dirs(random_path, monkeypatch):
     home = random_path
     monkeypatch.setenv('HOME', random_path)
+    monkeypatch.setenv('USERPROFILE', random_path)
     monkeypatch.setattr(os, 'name', 'nt')
     monkeypatch.setenv('PROGRAMFILES(X86)', os.path.join(random_path, 'Program Files (x86)'))
     assert Steam().base_dir() == os.path.join(
         random_path, 'Program Files (x86)', 'Steam')
     monkeypatch.setattr(os, 'name', 'posix')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Darwin'), raising=False)
     assert Steam().base_dir() == os.path.join(
         home, 'Library', 'Application Support', 'Steam')
-    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'))
+    monkeypatch.setattr(os, 'uname', lambda: SimpleNamespace(sysname='Linux'), raising=False)
     assert Steam().base_dir() == os.path.join(home, '.local', 'share', 'Steam')
     os.makedirs(os.path.join(home, '.steam', 'steam'))
     assert Steam().base_dir() == os.path.join(home, '.steam', 'steam')
