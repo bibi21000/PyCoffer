@@ -42,6 +42,10 @@ Then::
 - a ``FilePlugin`` has an ``arcname`` in ``.plugins/`` (not used by another
   plugin), declares its ``store_classes``, and its store can be written and
   read back through the restricted loader (:mod:`pycoffer.safepickle`) ;
+- the data of a ``FilePlugin`` are confined : its loader refuses the classes
+  of the other plugins and the hostile globals (``os.system``, ``eval``), its
+  store stays under its own ``arcname``, and its instances get no handle on
+  the coffer ;
 - a ``CliInterface`` returns a click command ; a ``ProfileInterface`` has
   consistent ``profile_params`` / ``profile_required`` / ``profile_mode`` and
   implements ``profile_run``.
@@ -52,3 +56,7 @@ coffer with its configuration file, ``coffer_env.open(mode)``),
 ``coffer_open``, ``random_path`` and ``random_name``. The same check is
 available without pytest : ``pycoffer.pytest_plugin.validate_plugin(name)``
 returns the list of the problems.
+
+The data isolation can also be checked on its own, with the
+``plugin_isolation`` fixture (or
+``pycoffer.pytest_plugin.validate_plugin_isolation(name)`` without pytest) :

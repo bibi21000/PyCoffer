@@ -26,6 +26,10 @@ Then::
 - a ``FilePlugin`` has an ``arcname`` in ``.plugins/`` (not used by another
   plugin), declares its ``store_classes``, and its store can be written and
   read back through the restricted loader (:mod:`pycoffer.safepickle`) ;
+- the data of a ``FilePlugin`` are confined : its loader refuses the classes
+  of the other plugins and the hostile globals (``os.system``, ``eval``), its
+  store stays under its own ``arcname``, and its instances get no handle on
+  the coffer ;
 - a ``CliInterface`` returns a click command ; a ``ProfileInterface`` has
   consistent ``profile_params`` / ``profile_required`` / ``profile_mode`` and
   implements ``profile_run``.
@@ -35,7 +39,8 @@ All the problems found are reported together. The other fixtures are
 coffer with its configuration file, ``coffer_env.open(mode)``),
 ``coffer_open``, ``random_path`` and ``random_name``. The same check is
 available without pytest : ``validate_plugin(name)`` returns the list of the
-problems.
+problems, and ``validate_plugin_isolation(name)`` only the data isolation
+ones (also available as the ``plugin_isolation`` fixture).
 """
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
@@ -44,6 +49,7 @@ import io
 import json
 import logging
 import os
+import pickle
 import shutil
 import tempfile
 
@@ -126,8 +132,36 @@ def validate_plugin(name, coffer_types=('bank', 'store')):
     if plgcls is not None:
         _check_class(plgcls, name, problems)
         _check_store(plgcls, name, problems, coffer_types)
+        _check_store_isolation(plgcls, name, problems)
         _check_cli(plgcls, name, problems)
         _check_profile(plgcls, name, problems)
+    return problems
+
+
+def validate_plugin_isolation(name, coffer_types=('bank', 'store')):
+    """Validate the data isolation of the plugin ``name``.
+
+    The checks a plugin must pass to keep its data (and the data of the
+    other plugins) confined in the coffer :
+
+    - the loader of the plugin (:attr:`FilePlugin.store_allowed`) refuses the
+      hostile globals (``os.system``, ``builtins.eval``) : a booby-trapped
+      store can't run code when the plugin reads it ;
+    - it refuses the data classes of the other plugins, unless the plugin
+      declares them in its ``store_classes`` (an explicit sharing) ;
+    - in a real coffer, the plugin only writes under its own ``arcname``,
+      and its instances get no handle on the coffer.
+
+    :returns: the list of the problems found (empty when the data of the
+        plugin are confined).
+    """
+    problems = []
+    plgcls = _load_plugin(name, problems)
+    if plgcls is not None:
+        _check_store_isolation(plgcls, name, problems)
+        if issubclass(plgcls, FilePlugin):
+            for coffer_type in coffer_types:
+                problems.extend(_check_store_in_coffer(plgcls, name, coffer_type))
     return problems
 
 
@@ -206,6 +240,54 @@ def _check_store(plgcls, name, problems, coffer_types):
         problems.extend(_check_store_in_coffer(plgcls, name, coffer_type))
 
 
+def _check_store_isolation(plgcls, name, problems):
+    """The loader of the plugin refuses the hostile globals and the other plugins."""
+    if not issubclass(plgcls, FilePlugin):
+        return
+    for dangerous in (os.system, eval):
+        data = io.BytesIO()
+        try:
+            safepickle.dump(dangerous, data)
+            data.seek(0)
+            safepickle.load(data, allowed=plgcls.store_allowed())
+        except (safepickle.UnsafePickleError, pickle.UnpicklingError):
+            continue
+        except Exception as exc:  # noqa: BLE001 : an unexpected error is reported
+            problems.append(f"The loader of the plugin {name!r} failed on {dangerous.__qualname__} : {exc}")
+            continue
+        problems.append(f"The loader of the plugin {name!r} accepts {dangerous.__qualname__} : "
+            "a booby-trapped store could run code when the plugin reads it")
+    declared = set(plgcls.store_classes)
+    for ep in _entry_points(GROUP):
+        if ep.name == name:
+            continue
+        try:
+            other = ep.load()
+        except Exception:  # a broken other plugin is not our problem
+            log.debug("Plugin %r failed to load", ep.name, exc_info=True)
+            continue
+        if not (isinstance(other, type) and issubclass(other, FilePlugin)):
+            continue
+        for cls in other.store_classes:
+            data = io.BytesIO()
+            try:
+                safepickle.dump(cls, data)
+                data.seek(0)
+                safepickle.load(data, allowed=plgcls.store_allowed())
+            except (safepickle.UnsafePickleError, pickle.UnpicklingError):
+                continue
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"The loader of the plugin {name!r} failed on the class "
+                    f"{cls.__qualname__} of the plugin {ep.name!r} : {exc}")
+                continue
+            if cls in declared:
+                continue
+            problems.append(f"The loader of the plugin {name!r} accepts the data class "
+                f"{cls.__qualname__} of the plugin {ep.name!r} without declaring it : the "
+                "data of another plugin could be loaded (add it to 'store_classes' only "
+                "if the two plugins share their data on purpose)")
+
+
 def _check_store_in_coffer(plgcls, name, coffer_type):
     """Write and read back the store of the plugin in a real coffer."""
     problems = []
@@ -213,6 +295,12 @@ def _check_store_in_coffer(plgcls, name, coffer_type):
     try:
         with env.open('wb') as ff, ff.plugin(name) as plg:
             plg._modified = True
+            # A file plugin works on its own store : it must not get a handle
+            # on the coffer (only the 'coffer' category plugins do).
+            if issubclass(plgcls, FilePlugin) and (hasattr(plg, 'coffer_file')
+                    or hasattr(plg, 'crypt_open')):
+                problems.append(f"The plugin {name!r} gets a handle on the coffer : "
+                    "only the plugins of the 'coffer' category may have one")
         with env.open('rb') as ff:
             data = ff.read(plgcls.arcname)
             safepickle.load(io.BytesIO(data), allowed=plgcls.store_allowed())
@@ -220,6 +308,14 @@ def _check_store_in_coffer(plgcls, name, coffer_type):
                 probe = plgcls()
                 if probe.manifest_data() is not None:
                     json.loads(ff.read(plgcls.arcname + '.json'))
+            allowed = {plgcls.arcname}
+            if plgcls.manifest is True:
+                allowed.add(plgcls.arcname + '.json')
+            others = [member.name for member in ff.getmembers()
+                if member.name.startswith('.plugins/') and member.name not in allowed]
+            if others:
+                problems.append(f"The plugin {name!r} wrote outside its arcname "
+                    f"{plgcls.arcname!r} : {others}")
     except Exception as exc:  # noqa: BLE001 : any failure is a contract problem
         problems.append(f"The store of the plugin {name!r} can't be written and read back "
             f"on a {coffer_type} coffer : {exc}")
@@ -311,5 +407,23 @@ if pytest is not None:
             problems = validate_plugin(name, coffer_types=tuple(coffer_type))
             message = '\n'.join('- ' + problem for problem in problems)
             assert not problems, f'The plugin {name!r} does not follow the contract :\n{message}'
+            return problems
+        return check
+
+    @pytest.fixture
+    def plugin_isolation(coffer_type):
+        """Validate the data isolation of a plugin (see :func:`validate_plugin_isolation`).
+
+        The loader of the plugin must refuse the hostile globals and the data
+        classes of the other plugins, the plugin must only write under its own
+        ``arcname`` and its instances must not get a handle on the coffer::
+
+            def test_isolation(plugin_isolation):
+                plugin_isolation("myplugin")
+        """
+        def check(name):
+            problems = validate_plugin_isolation(name, coffer_types=tuple(coffer_type))
+            message = '\n'.join('- ' + problem for problem in problems)
+            assert not problems, f'The data of the plugin {name!r} are not confined :\n{message}'
             return problems
         return check
