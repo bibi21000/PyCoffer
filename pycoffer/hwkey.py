@@ -9,8 +9,12 @@ import getpass
 import hashlib
 import secrets
 
-from fido2.client import (ClientError, DefaultClientDataCollector, Fido2Client,
-    UserInteraction)
+from fido2.client import (
+    ClientError,
+    DefaultClientDataCollector,
+    Fido2Client,
+    UserInteraction,
+)
 from fido2.ctap2.extensions import HmacSecretExtension
 from fido2.hid import CtapHidDevice
 from fido2.utils import websafe_decode
