@@ -23,6 +23,7 @@ venv:
 	./venv/bin/pip install .[build]
 	./venv/bin/pip install .[doc]
 	./venv/bin/pip install -e ../CofferFile
+	./venv/bin/pip install -e ../CofferFile/cofferfile-tests
 	./venv/bin/pip install -e ../FernetFile
 	./venv/bin/pip install -e ../TinkFile
 	./venv/bin/pip install -e ../NaclFile
@@ -35,6 +36,7 @@ venv_nuitka:
 	./venv_nuitka/bin/pip install -e .[cli]
 	./venv_nuitka/bin/pip install -e .[binaries]
 	./venv_nuitka/bin/pip install -e ../CofferFile
+	./venv/bin/pip install -e ../CofferFile/cofferfile-tests
 	./venv_nuitka/bin/pip install -e ../FernetFile
 	./venv_nuitka/bin/pip install -e ../TinkFile
 	./venv_nuitka/bin/pip install -e ../AesFile
