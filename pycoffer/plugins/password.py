@@ -148,7 +148,7 @@ class Password(FilePlugin, CliInterface, ProfileInterface):
     CSV_FORMATS: ClassVar[dict] = {
         # owner : (the columns which identify it, name column)
         'apple': (('title', 'url', 'username', 'password', 'notes', 'otpauth'), 'title'),
-        'chrome': (('name', 'url', 'username', 'password'), 'name'),
+        'chrome': (('name', 'url', 'username', 'password', 'note'), 'name'),
         'firefox': (('url', 'username', 'password', 'httprealm'), 'url'),
     }
     """The CSV exports known (Google Password Manager writes the chrome one)."""
