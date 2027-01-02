@@ -133,6 +133,16 @@ of pyproject.toml. The native wheels (PyNaCl, zstandard, ...) come with
 them."""
 
 
+LINUX_MANYLINUX = (2, 17)
+"""The newest glibc a wheel of a linux runtime may require (the floor of
+python-build-standalone). Without this cap pip picks the wheels matching
+the glibc of the build host, and the key fails on older systems."""
+
+_MANYLINUX_CAP = '''def manylinux_compatible(tag_major, tag_minor, tag_arch):
+    return (tag_major, tag_minor) <= {}
+'''
+
+
 class RuntimeError_(Exception):
     """The runtimes or the pyz can't be built."""
 
@@ -320,23 +330,30 @@ def make_runtime(platform, dest, release=None, python_version='3.12',
             raise RuntimeError_(f'{runtime} already exists : remove it first')
         shutil.move(extracted, runtime)
     python = os.path.join(runtime, *spec['python'])
-    env = dict(os.environ, PYTHONNOUSERSITE='1')
-    for cmd in ([python, '-m', 'pip', 'install', '--upgrade', 'pip'],
-            [python, '-m', 'pip', 'install'] + wheels,
-            [python, '-s', '-c',
-             ('import cofferfile, pyzstd, filelock, click, yaml, '
-              'naclfile, aesfile, nacl')]):
-        try:
-            proc = subprocess.run(cmd, capture_output=True, text=True, errors='replace',
-                timeout=900, check=False, env=env)
-        except (OSError, subprocess.TimeoutExpired) as exc:
-            raise RuntimeError_(
-                f'runtime {platform} preparation failed '
-                f'({type(exc).__name__}: {exc})') from None
-        if proc.returncode != 0:
-            raise RuntimeError_(
-                f'runtime {platform} preparation failed :\n'
-                + (proc.stderr.strip() or proc.stdout.strip())[-1000:])
+    with tempfile.TemporaryDirectory(prefix='pycoffer-manylinux-') as cap:
+        env = dict(os.environ, PYTHONNOUSERSITE='1')
+        if platform == 'linux':
+            # pip asks the _manylinux module which wheel tags it accepts (PEP 600)
+            with open(os.path.join(cap, '_manylinux.py'), 'wt',
+                    encoding='utf-8') as f:
+                f.write(_MANYLINUX_CAP.format(LINUX_MANYLINUX))
+            env['PYTHONPATH'] = cap
+        for cmd in ([python, '-m', 'pip', 'install', '--upgrade', 'pip'],
+                [python, '-m', 'pip', 'install'] + wheels,
+                [python, '-s', '-c',
+                 ('import cofferfile, pyzstd, filelock, click, yaml, '
+                  'naclfile, aesfile, nacl')]):
+            try:
+                proc = subprocess.run(cmd, capture_output=True, text=True, errors='replace',
+                    timeout=900, check=False, env=env)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                raise RuntimeError_(
+                    f'runtime {platform} preparation failed '
+                    f'({type(exc).__name__}: {exc})') from None
+            if proc.returncode != 0:
+                raise RuntimeError_(
+                    f'runtime {platform} preparation failed :\n'
+                    + (proc.stderr.strip() or proc.stdout.strip())[-1000:])
     with open(os.path.join(runtime, 'RUNTIME.txt'), 'wt',
             encoding='utf-8') as f:
         now = datetime.datetime.now(datetime.UTC)
