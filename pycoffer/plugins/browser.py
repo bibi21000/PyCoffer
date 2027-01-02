@@ -26,7 +26,14 @@ from cofferfile.decorator import reify
 
 from pycoffer import main_lib, mask_name
 
-from . import CliInterface, FilePlugin, PluginInfo, ProfileInterface, classproperty, safe_join
+from . import (
+    CliInterface,
+    FilePlugin,
+    PluginInfo,
+    ProfileInterface,
+    classproperty,
+    safe_join,
+)
 
 log = logging.getLogger(__name__)
 
