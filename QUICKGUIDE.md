@@ -373,3 +373,15 @@ paper sheet : `pycoffer version --contract coffers/surv.coffer`
 Further reading : `SURVIVAL_KEY.md` (the survival key, layers and
 recipes), `FORMAT.md` (what is stored and in which format),
 `MULTIOS.md` (what is covered on Windows, macOS and Linux).
+
+## Google / Apple exports, passwords and 2FA codes
+
+Use a `survival` coffer. Export from takeout.google.com or privacy.apple.com, then :
+
+    pycoffer takeout import -f identity -p google -s takeout-001.zip -s takeout-002.zip
+    pycoffer password import-csv -f identity -i passwords.csv
+    pycoffer recovery add -f identity --service google -i codes.txt
+
+Passwords are exported from the Google Password Manager, Apple Passwords, Chrome or
+Firefox as CSV. Delete the exports and the CSV from the disk once the coffer is checked.
+One coffer holds at most 900 MiB : use several for bigger exports.

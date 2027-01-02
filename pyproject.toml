@@ -75,6 +75,8 @@ crypt = "pycoffer.plugins.crypt:Crypt"
 rsync = "pycoffer.plugins.rsync:Rsync"
 survival = "pycoffer.plugins.survival:Survival"
 fido = "pycoffer.plugins.fido:Fido"
+takeout = "pycoffer.plugins.takeout:Takeout"
+recovery = "pycoffer.plugins.recovery:Recovery"
 
 [project.optional-dependencies]
 test = ["pytest", "coverage[toml]", "pytest-cov", "pytest-mock", "pytest-xdist", "pytest-random-order", "ruff", "bandit"]

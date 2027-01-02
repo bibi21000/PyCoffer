@@ -47,6 +47,14 @@ def import_chrome(conf, coffer, file):
     with main_lib.open_coffer(conf, coffer, 'a') as ff, ff.plugin('password') as plg:
         plg.import_chrome(file)
 
+@password.command(help='Import a CSV of Chrome, Google, Apple Passwords or Firefox.')
+@main_lib.opt_configuration
+@main_lib.opt_coffer
+@click.option("-i", "--file", required=True, type=click.Path(exists=True, dir_okay=False))
+def import_csv(conf, coffer, file):
+    with main_lib.open_coffer(conf, coffer, 'a') as ff, ff.plugin('password') as plg:
+        plg.import_csv(file)
+
 @password.command(help='Add password in coffer. The password is asked (hidden) if not given.')
 @main_lib.opt_configuration
 @main_lib.opt_coffer

@@ -16,7 +16,7 @@ from . import CliInterface, FilePlugin, PluginInfo, ProfileInterface, classprope
 
 class PasswordInfoPublic(PluginInfo):
 
-    def __init__(self, name=None, username=None, password=None, url=None, note=None, owner=None, **kwargs):
+    def __init__(self, name=None, username=None, password=None, url=None, note=None, owner=None, otp=None, **kwargs):
         """Helper for passowrd public info"""
         super().__init__(name=name, **kwargs)
         self.username = username
@@ -27,10 +27,11 @@ class PasswordInfoPublic(PluginInfo):
 
 class PasswordInfo(PasswordInfoPublic):
 
-    def __init__(self, name=None, username=None, password=None, url=None, note=None, owner=None, **kwargs):
+    def __init__(self, name=None, username=None, password=None, url=None, note=None, owner=None, otp=None, **kwargs):
         """Helper for passowrd info"""
         super().__init__(name=name, username=username, url=url, note=note, owner=owner, **kwargs)
         self.password = password
+        self.otp = otp
 
     def to_public(self):
         """Remove sensible data"""
@@ -40,22 +41,25 @@ class PasswordInfo(PasswordInfoPublic):
 class Password(FilePlugin, CliInterface, ProfileInterface):
     desc = "Manage password in coffer"
     profile_params: ClassVar[dict] = {
-        'file': 'The CSV file exported by Chrome.',
+        'file': 'A CSV file exported by Chrome, Google, Apple Passwords or Firefox.',
         'replace': 'Replace the passwords which already exist (default : true).',
     }
     profile_required = ('file',)
 
     def profile_run(self, dry=False, file=None, replace=True):
-        """Import the passwords exported by Chrome (step of a profile)"""
+        """Import a CSV file of passwords (step of a profile)"""
         if not os.path.exists(file):
             raise FileNotFoundError(f"passwords file not found : {file}")
         if dry is True:
             return [f'would import passwords from {file}']
         before = len(self.store)
-        self.import_chrome(file, replace=replace)
+        self.import_csv(file, replace=replace)
         return [f'imported passwords from {file} ({len(self.store) - before} new)']
     arcname = '.plugins/passwd'
     store_classes = (PasswordInfo, PasswordInfoPublic)
+    manifest = True
+    """The passwords are also written in .plugins/passwd.json : the survival
+    extractor gives back a readable file, not only a pickle."""
 
     def __init__(self):
         super().__init__()
@@ -105,6 +109,13 @@ class Password(FilePlugin, CliInterface, ProfileInterface):
         self._modified = False
         return self.store
 
+    def manifest_data(self):
+        """Every entry, secrets included : the member is encrypted like the
+        pickle store, which already holds them."""
+        fields = ('owner', 'name', 'url', 'username', 'password', 'otp', 'note')
+        return [{field: getattr(info, field, None) for field in fields}
+            for info in self.store.values()]
+
     def getmembers(self):
         """List public data about passwords in coffer"""
         ret = []
@@ -134,28 +145,38 @@ class Password(FilePlugin, CliInterface, ProfileInterface):
             key = key.owner, key.name
         return self.store[key]
 
+    CSV_FORMATS: ClassVar[dict] = {
+        # owner : (the columns which identify it, name column)
+        'apple': (('title', 'url', 'username', 'password', 'notes', 'otpauth'), 'title'),
+        'chrome': (('name', 'url', 'username', 'password'), 'name'),
+        'firefox': (('url', 'username', 'password', 'httprealm'), 'url'),
+    }
+    """The CSV exports known (Google Password Manager writes the chrome one)."""
+
+    def import_csv(self, filename, replace=True):
+        """Import a CSV export, its format is found from its header.
+
+        Two accounts with the same name are both kept : the second one is
+        named "name (username)"."""
+        with open(filename, encoding='utf-8-sig', newline='') as csv_file:
+            reader = self._imp_lib_csv.DictReader(csv_file)
+            columns = [c.lower() for c in reader.fieldnames or []]
+            for owner, (wanted, name_column) in self.CSV_FORMATS.items():
+                if set(wanted) <= set(columns):
+                    break
+            else:
+                raise ValueError(f'Unknown CSV format, columns : {columns}')
+            reader.fieldnames = columns
+            for row in reader:
+                name = row[name_column] or row['url']
+                other = self.store.get((owner, name))
+                if other is not None and (other.username, other.url) != (row['username'], row['url']):
+                    name = f"{name} ({row['username'] or row['url']})"
+                self.add(PasswordInfo(name=name, username=row['username'],
+                    url=row['url'], password=row['password'],
+                    note=row.get('note', row.get('notes')), otp=row.get('otpauth'),
+                    owner=owner, mtime=datetime.datetime.now()), replace=replace)
+
     def import_chrome(self, filename, replace=True):
         """Import chrome passwords from filename"""
-        with open(filename, encoding='utf-8-sig', newline='') as csv_file:
-            csv_reader = self._imp_lib_csv.reader(csv_file, delimiter=',')
-            line_count = 0
-            for row in csv_reader:
-                if line_count == 0:
-                    if row[0].upper() != 'NAME':
-                        raise ValueError('Wanted column {} but found {}'.format("name", row[0]))
-                    if row[1].upper() != 'URL':
-                        raise ValueError('Wanted column {} but found {}'.format("url", row[1]))
-                    if row[2].upper() != 'USERNAME':
-                        raise ValueError('Wanted column {} but found {}'.format("username", row[2]))
-                    if row[3].upper() != 'PASSWORD':
-                        raise ValueError('Wanted column {} but found {}'.format("password", row[3]))
-                    if row[4].upper() != 'NOTE':
-                        raise ValueError('Wanted column {} but found {}'.format("note", row[4]))
-                    line_count += 1
-                else:
-                    pinfo = PasswordInfo(name=row[0], username=row[2],
-                        url=row[1], password=row[3], note=row[4],
-                        owner='chrome', mtime=datetime.datetime.now())
-                    self.add(datainfo=pinfo, replace=replace)
-                    line_count += 1
-
+        self.import_csv(filename, replace=replace)
