@@ -5,15 +5,9 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import os
-import sys
+from importlib.metadata import entry_points
 
 # ~ import configparser
-
-if sys.version_info < (3, 10):  # pragma: no cover
-    from importlib_metadata import entry_points
-else:
-    from importlib.metadata import entry_points
-
 from cofferfile.decorator import reify
 
 

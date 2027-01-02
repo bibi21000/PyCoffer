@@ -57,22 +57,26 @@ def reader_contract():
     import platform
 
     import cofferfile
-    from cofferfile.formats import CHUNK_FORMATS, CURRENT_FORMAT_VERSION
+    from cofferfile.formats import CHUNK_FORMATS
     from naclfile import NaclCryptor
 
-    from pycoffer.coffers.survival import CofferSurvival
+    from pycoffer.coffers.survival import (
+        SURVIVAL_CHUNK_FORMAT,
+        SURVIVAL_SUITE,
+        CofferSurvival,
+    )
     profiles = NaclCryptor.KDF_PROFILES
-    reads = sorted(CHUNK_FORMATS)
     kdfs = {number: _kdf_desc(profiles.params(number))
         for number in profiles.numbers}
-    v1 = CHUNK_FORMATS.get(CURRENT_FORMAT_VERSION)
+    survival_chunk = CHUNK_FORMATS.get(SURVIVAL_CHUNK_FORMAT)
     return {
         'reader': f'pycoffer {_package_version("pycoffer")} '
             f'(python {platform.python_version()})',
         'libraries': ', '.join(f'{name} {_package_version(name)}'
             for name in ('cofferfile', 'naclfile', 'pynacl', 'pyzstd')),
-        'container_format': CURRENT_FORMAT_VERSION,
-        'chunk_header': _chunk_desc(v1) if v1 is not None else 'unknown',
+        'container_format': SURVIVAL_CHUNK_FORMAT,
+        'chunk_header': _chunk_desc(survival_chunk) if survival_chunk is not None else 'unknown',
+        'cipher_suite': SURVIVAL_SUITE,
         'meta_header': f'{cofferfile.META_STRUCT.format} '
             f'({cofferfile.META_STRUCT.size} bytes) '
             '[size, chunk format version, cipher suite version, reserved x5]',
@@ -80,8 +84,8 @@ def reader_contract():
         'cryptor': 'NaclCryptor (SecretBox XSalsa20-Poly1305)',
         'kdf_profiles': kdfs,
         'survival_kdf_profile': CofferSurvival.kdf_profile,
-        'reads': reads,
-        'writes': CURRENT_FORMAT_VERSION,
+        'reads': [SURVIVAL_CHUNK_FORMAT],
+        'writes': SURVIVAL_CHUNK_FORMAT,
     }
 
 
@@ -132,19 +136,20 @@ def file_contract(path):
         (truncated file, not a coffer at all...): the caller decides.
     """
     import cofferfile
-    from cofferfile.formats import CHUNK_FORMATS
+
+    from pycoffer.coffers.survival import SURVIVAL_CHUNK_FORMAT, SURVIVAL_SUITE
 
     path = os.fspath(path)
     chunks, formats, suites = cofferfile.read_format_info(path)
-    unknown = sorted(set(formats) - set(CHUNK_FORMATS))
     lines = [
         f'coffer : {path}',
         (f'  chunks : {chunks}, chunk formats {sorted(formats)}, '
         f'cipher suites {sorted(suites)}'),
     ]
-    if unknown:
+    if formats != (SURVIVAL_CHUNK_FORMAT,) or suites != (SURVIVAL_SUITE,):
         lines.append(f'  verdict : NOT readable by this reader '
-            f'(chunk format(s) {unknown} unknown)')
+            f'(expected chunk format {SURVIVAL_CHUNK_FORMAT} and cipher suite '
+            f'{SURVIVAL_SUITE})')
         return lines, False
     lines.append('  verdict : readable by this reader')
     return lines, True

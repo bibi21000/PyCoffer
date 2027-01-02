@@ -45,7 +45,6 @@ import json
 import logging
 import os
 import shutil
-import sys
 import tempfile
 
 from pycoffer import safepickle
@@ -69,10 +68,7 @@ GROUP = 'cofferfile.plugin'
 
 
 def _metadata():
-    """The importlib metadata module (importlib_metadata on python < 3.10)."""
-    if sys.version_info < (3, 10):  # pragma: no cover
-        import importlib_metadata
-        return importlib_metadata
+    """The importlib metadata module."""
     import importlib.metadata
     return importlib.metadata
 

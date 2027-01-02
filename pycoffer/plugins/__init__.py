@@ -3,7 +3,6 @@ __email__ = 'bibi21000@gmail.com'
 
 import datetime
 import logging
-import sys
 from typing import ClassVar
 
 from cofferfile.decorator import reify
@@ -76,10 +75,7 @@ class Plugin:
     def _imp_metadata(cls):
         """Lazy loader for metadata"""
         import importlib
-        if sys.version_info < (3, 10):  # pragma: no cover
-            return importlib.import_module('importlib_metadata')
-        else:
-            return importlib.import_module('importlib.metadata')
+        return importlib.import_module('importlib.metadata')
 
     @classmethod
     def collect(cls, name=None, group="cofferfile.plugin"):

@@ -709,11 +709,11 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
 
     def _sync_coffers(self, target, conf, coffers, lines):
         """Copy the survival coffers of the configuration on the key,
-        converting them to the current format when possible.
+        converting them to the pinned survival format when possible.
 
         Coffers no longer in the configuration are kept (removing data
         from the key silently is not an update)."""
-        from cofferfile.formats import CURRENT_FORMAT_VERSION
+        from pycoffer.coffers.survival import SURVIVAL_CHUNK_FORMAT
         coffers_dir = os.path.join(target, self.COFFERS_DIR)
         os.makedirs(coffers_dir, exist_ok=True)
         found = self.survival_coffers(conf)
@@ -732,17 +732,17 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             dst = os.path.join(coffers_dir, f'{name}.coffer')
             formats = self._coffer_formats(src)
             stale = (formats is not None and formats
-                and max(formats) < CURRENT_FORMAT_VERSION)
+                and max(formats) < SURVIVAL_CHUNK_FORMAT)
             copied = False
             if stale:
                 lines.append(f'coffer {name}: format {max(formats)} < '
-                    f'current {CURRENT_FORMAT_VERSION}')
+                    f'survival {SURVIVAL_CHUNK_FORMAT}')
                 migrated = self._migrate_coffer(src, dst, coff)
                 if migrated is not None:
                     src = migrated
                     copied = True
                     lines.append(f'coffer {name}: migrated to format '
-                        f'{CURRENT_FORMAT_VERSION}')
+                        f'{SURVIVAL_CHUNK_FORMAT}')
                 else:
                     lines.append(f'coffer {name}: no migration available '
                         '(kept as is, still readable by this reader)')
@@ -1072,7 +1072,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         from pycoffer.contract import contract_text
         out = os.path.abspath(out)
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         lines = ['# SURVIVAL KEY PAPER SHEET (key C)', '',
             (f'Date : {now.strftime("%Y-%m-%d %H:%M UTC")}  '
              f'(drill date : {now.strftime("%Y-%m-%d")})'), '',
@@ -1139,7 +1139,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         lines.append(f'{PYZ_NAME}: runs (python {sys.version.split()[0]})')
 
     def _write_report(self, path, lines, errors):
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
         with open(path, 'wt', encoding='utf-8') as f:
             f.write('# SURVIVAL KEY DRILL REPORT\n\n')
@@ -1271,7 +1271,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         return count
 
     def _write_notice(self, target, described, updated=False):
-        now = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d %H:%M UTC')
+        now = datetime.datetime.now(datetime.UTC).strftime('%Y-%m-%d %H:%M UTC')
         out = ['# SURVIVAL KEY NOTICE', '',
             (f'Updated : {now}' if updated else f'Built : {now}')
             + ' by the pycoffer survival plugin.', '',

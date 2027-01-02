@@ -229,7 +229,7 @@ class Steam(Browser):
     def _mtime(full):
         """The modification date of a file (utc)"""
         return datetime.datetime.fromtimestamp(
-            os.path.getmtime(full), tz=datetime.timezone.utc)
+            os.path.getmtime(full), tz=datetime.UTC)
 
     def _restore_files(self, category, entries, target, into_profile):
         """Restore the files of a category in a Steam directory (never overwriting)"""

@@ -9,7 +9,6 @@ import string
 import time
 import tarfile
 import pyzstd
-import struct
 import logging
 
 from Crypto.Random import get_random_bytes
@@ -20,6 +19,7 @@ from Crypto.Cipher import AES
 
 import cofferfile
 from cofferfile import META_SIZE, META_STRUCT
+from cofferfile.formats import V2ChunkFormat
 from pycoffer import CofferInfo
 from pycoffer.coffers.bank import CofferBank, open as store_bank
 from naclfile.zstd import open as zstd_open
@@ -53,9 +53,9 @@ def test_zstd_extract(random_path, random_name, buff_size, file_size):
             datar = ff.read()
     beg = 0
     datau = b''
-    # Authenticated inner header of each chunk (format version 1) :
-    # version, stream id, chunk counter, flags (1 = end of stream)
-    inner = struct.Struct('<B16sQB')
+    # Authenticated inner header of each chunk (format version 2) :
+    # version, stream id, chunk counter, flags, stream number
+    inner = V2ChunkFormat.HEADER
     counter = 0
     final = False
     while True:
@@ -75,12 +75,13 @@ def test_zstd_extract(random_path, random_name, buff_size, file_size):
         cipher.update(cofferfile.Cryptor.header_aad(format_version, suite))
         plain = cipher.decrypt_and_verify(ciphertext, tag)
         assert not final, "no chunk after the end-of-stream chunk"
-        version, _, number, flags = inner.unpack_from(plain)
+        version, _, number, flags, _stream = inner.unpack_from(plain)
         assert version == cofferfile.CURRENT_FORMAT_VERSION
         assert number == counter
         counter += 1
         final = bool(flags & 1)
-        datau += plain[inner.size:]
+        offset = inner.size + (V2ChunkFormat.STREAM_ID_SIZE if number == 0 else 0)
+        datau += plain[offset:]
     assert final, "the stream must end with the end-of-stream chunk"
 
     # Now we have compressed data
