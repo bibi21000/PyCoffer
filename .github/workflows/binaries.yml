@@ -6,8 +6,8 @@
 # its own PROVENANCE.txt (commit, compiler, flags) and sha256 - the
 # checksum to copy on the paper sheet (key C) before trusting the binary.
 #
-#   linux-musl : musl.cc toolchain, -static, static-pie, stripped
-#                (verified: "statically linked", selftest ok)
+#   linux-musl : musl-gcc (musl-tools of Ubuntu), -static, stripped
+#                (verified: no program interpreter, selftest ok)
 #   windows    : msvc with /MT (static CRT); the system DLLs of Windows
 #                itself (kernel32, ...) are unavoidable
 #   macos      : universal x86_64 + arm64; macOS cannot be fully static
@@ -29,24 +29,27 @@ on:
 jobs:
   linux-musl:
     name: linux-musl-static
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - name: Install the musl toolchain
         run: |
-          curl -fsSLO https://musl.cc/x86_64-linux-musl-native.tgz
-          tar xzf x86_64-linux-musl-native.tgz
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y musl-tools
       - name: Build (static, warnings-as-errors on our code)
         working-directory: extractor
         shell: bash
         run: |
           set -e
-          CC=../x86_64-linux-musl-native/bin/x86_64-linux-musl-gcc
+          CC=musl-gcc
           $CC -std=c99 -pedantic -Wall -Wextra -Werror -O2 -c extractor.c
           $CC -O2 -c tweetnacl.c zstddeclib.c
           $CC -static -s -o extractor-linux-musl extractor.o tweetnacl.o zstddeclib.o
           rm -f *.o
-          ldd ./extractor-linux-musl | grep -q "statically linked"
+          # static : no program interpreter
+          readelf -l extractor-linux-musl > headers.txt
+          ! grep -q INTERP headers.txt || exit 1
+          rm headers.txt
       - name: Self-test
         working-directory: extractor
         run: ./extractor-linux-musl --selftest vectors
@@ -54,7 +57,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          CC=../x86_64-linux-musl-native/bin/x86_64-linux-musl-gcc
+          CC=musl-gcc
           mkdir -p "$RUNNER_TEMP/rebuild" && cd "$RUNNER_TEMP/rebuild"
           $CC -std=c99 -pedantic -Wall -Wextra -Werror -O2 -c \
             "$GITHUB_WORKSPACE/extractor/extractor.c"
@@ -73,7 +76,8 @@ jobs:
             echo "target : linux-musl x86_64 (-static, stripped)"
             echo "commit : $GITHUB_SHA"
             echo "date : $(date -u '+%Y-%m-%d %H:%M:%S UTC')"
-            ../x86_64-linux-musl-native/bin/x86_64-linux-musl-gcc --version | head -1
+            musl-gcc --version | sed -n 1p
+            echo "libc : musl $(dpkg-query -W -f='${Version}' musl)"
             echo "flags : -std=c99 -pedantic -Wall -Wextra -Werror -O2 (extractor.c), -O2 (vendored), -static -s (link)"
             echo "selftest : ok (vectors/v1)"
           } > PROVENANCE-linux-musl.txt

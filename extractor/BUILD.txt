@@ -33,7 +33,7 @@ native runners, each artifact carries its PROVENANCE (commit, compiler,
 flags, selftest) and its sha256 - copy the checksum on the paper sheet
 (key C) before trusting a binary. The exact commands:
 
-  linux-musl : musl.cc toolchain (or apk add build-base on Alpine)
+  linux-musl : musl-tools on Debian/Ubuntu (or apk add build-base on Alpine)
 
     musl-gcc -std=c99 -pedantic -Wall -Wextra -Werror -O2 -c extractor.c
     musl-gcc -O2 -c tweetnacl.c zstddeclib.c
