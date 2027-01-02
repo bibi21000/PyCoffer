@@ -1,10 +1,12 @@
 """Tests for the survival coffer type (see SURVIVAL_KEY.md)
 
 """
+import errno
 import os
 
 import pytest
 import yaml
+from filelock import FileLock
 from nacl import utils
 from nacl.exceptions import CryptoError
 from nacl.secret import SecretBox
@@ -108,3 +110,35 @@ def test_open_through_the_configuration(random_path):
     with open_coffer(conffile, 'surv', 'r') as ff:
         assert [m.name for m in ff.getmembers()] == ['init.data']
         assert ff.read('init.data') == b'init'
+
+
+def _survival_with_failing_lock(tmp_path, monkeypatch, code):
+    """A survival coffer whose lock file can't be created."""
+    conf = Config.generate('ro', type='survival',
+        location=str(tmp_path / 'ro.coffer'))
+    path = tmp_path / 'pycoffer.yml'
+    path.write_text(yaml.safe_dump(conf))
+    path.chmod(0o600)
+    with open_coffer(str(path), 'ro', 'wb') as ff:
+        ff.write(b'data', 'file.txt')
+
+    def acquire(self, *args, **kwargs):
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(FileLock, 'acquire', acquire)
+    return str(path)
+
+
+def test_read_only_medium_is_readable(tmp_path, monkeypatch):
+    conf = _survival_with_failing_lock(tmp_path, monkeypatch, errno.EROFS)
+    with open_coffer(conf, 'ro', 'r') as ff:
+        ff.extract('file.txt', path=str(tmp_path / 'out'))
+    assert (tmp_path / 'out' / 'file.txt').read_bytes() == b'data'
+
+
+@pytest.mark.parametrize('mode, code', [('a', errno.EROFS), ('r', errno.EACCES)])
+def test_lock_errors_still_raised(tmp_path, monkeypatch, mode, code):
+    conf = _survival_with_failing_lock(tmp_path, monkeypatch, code)
+    with pytest.raises(OSError) as excinfo, open_coffer(conf, 'ro', mode):
+        pass
+    assert excinfo.value.errno == code

@@ -24,9 +24,11 @@ Register it in pyproject.toml :
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
+import errno
 import os
 
 import naclfile
+from cofferfile import READ
 from naclfile import NaclCryptor
 from naclfile.tar import TarFile as TarZstdNaclFile
 from naclfile.zstd import NaclFile as ZstdNaclFile
@@ -139,6 +141,19 @@ class CofferSurvival(CofferStore):
             auto_flush=auto_flush, backup=backup,
             coffer_key=coffer_key,
             **kwargs)
+
+    def _flock_acquire(self):
+        """Read without a lock when the medium is read only (L8).
+
+        The lock file can't be created there, and nobody can write the
+        coffer. Writing, and any other error (EACCES included : another
+        user may still be able to write), keep failing.
+        """
+        try:
+            super()._flock_acquire()
+        except OSError as exc:
+            if self.mode != READ or exc.errno != errno.EROFS:
+                raise
 
     def __repr__(self):
         """A repr of the survival coffer"""

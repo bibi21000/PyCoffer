@@ -14,15 +14,14 @@ check() {  # $1 : the restored data directory
     echo "OK : $(wc -l < "$BUNDLE/SHA256SUMS") files identical"
 }
 
-ldd --version | head -1
+ldd --version | sed -n 1p
 (cd "$KEY" && sha256sum --check --quiet MANIFEST.sha256)
 
 echo "--- layer 2 : embedded runtime + pycoffer.pyz"
-# PyCoffer creates a .lock next to the coffer : work on a copy, the key is read-only
-cp "$KEY/coffers/identity.coffer" "$W/identity.coffer"
+# The coffer is opened on the key itself, mounted read-only
 cp "$BUNDLE/conf.yml" "$W/conf.yml"
 chmod 600 "$W/conf.yml"
-sed -i "s|[^ ]*/identity\.coffer|$W/identity.coffer|" "$W/conf.yml"
+sed -i "s|[^ ]*/identity\.coffer|$KEY/coffers/identity.coffer|" "$W/conf.yml"
 "$KEY/runtime-linux/bin/python3" -s -B "$KEY/pycoffer.pyz" \
     extract -c "$W/conf.yml" -f identity -p "$W/layer2" --all
 check "$W/layer2/data"
