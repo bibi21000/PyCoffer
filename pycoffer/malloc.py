@@ -4,16 +4,10 @@
 __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
-import sys
-
-if sys.version_info < (3, 10):  # pragma: no cover
-    from importlib_metadata import entry_points
-else:
-    from importlib.metadata import entry_points
-
 import linecache
 import os
 import tracemalloc
+from importlib.metadata import entry_points
 
 
 def display_top(snapshot, key_type='lineno', limit=3):

@@ -1,6 +1,6 @@
 # CircleCI pipeline of PyCoffer.
 #
-#   lint ──┬─> test (Python 3.9 ... 3.12, in parallel) ──> build ──> (approval) ──> tag_release
+#   lint ──┬─> test (Python 3.11 ... 3.14, in parallel) ──> build ──> (approval) ──> tag_release
 #          ├─> audit (pip-audit, never blocking)               (branches, main only)
 #          └─> survival (build the key with a runtime and the pyz, drill it through
 #                       the embedded runtime, compile the extractor from the key
@@ -381,7 +381,7 @@ workflows:
               ignore: /.*/
           matrix:
             parameters:
-              python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+              python-version: ["3.11", "3.12", "3.13", "3.14"]
       - audit:
           requires: [lint]
           filters:
@@ -433,7 +433,7 @@ workflows:
               only: /^v?[0-9]+\.[0-9]+\.[0-9]+.*$/
           matrix:
             parameters:
-              python-version: ["3.9", "3.10", "3.11", "3.12", "3.13", "3.14"]
+              python-version: ["3.11", "3.12", "3.13", "3.14"]
       - build:
           requires: [lint, test]
           filters:

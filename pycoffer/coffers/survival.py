@@ -25,12 +25,9 @@ __author__ = 'bibi21000 aka Sébastien GALLET'
 __email__ = 'bibi21000@gmail.com'
 
 import os
-import tarfile
 
 import naclfile
-import pyzstd
-from cofferfile.zstd import clean_level_or_option
-from naclfile import CHUNK_SIZE, NaclCryptor
+from naclfile import NaclCryptor
 from naclfile.tar import TarFile as TarZstdNaclFile
 from naclfile.zstd import NaclFile as ZstdNaclFile
 
@@ -94,24 +91,8 @@ class SurvivalZstdNaclFile(ZstdNaclFile):
     :class:`SurvivalNaclFile` (the pinned cryptor).
     """
 
-    def __init__(self, filename=None, mode='r', fileobj=None,
-            level_or_option=None, zstd_dict=None,
-            secret_key=None, **kwargs):
-        kwargs.pop('cryptor', None)
-        format_version = kwargs.pop('format_version', None)
-        allow_legacy = kwargs.pop('allow_legacy', True)
-        chunk_size = kwargs.pop('chunk_size', CHUNK_SIZE)
-        self.nacl_file = SurvivalNaclFile(filename, mode, fileobj=fileobj,
-            secret_key=secret_key, chunk_size=chunk_size,
-            format_version=format_version, allow_legacy=allow_legacy,
-            **kwargs)
-        try:
-            pyzstd.ZstdFile.__init__(self, self.nacl_file, zstd_dict=zstd_dict,
-                level_or_option=clean_level_or_option(level_or_option, mode=mode),
-                mode=mode, **kwargs)
-        except Exception:
-            self.nacl_file.close()
-            raise
+    coffer_class = SurvivalNaclFile
+    _encrypted_attr = 'nacl_file'
 
 
 class SurvivalTarFile(TarZstdNaclFile):
@@ -121,25 +102,8 @@ class SurvivalTarFile(TarZstdNaclFile):
     :class:`SurvivalZstdNaclFile` (the pinned cryptor).
     """
 
-    def __init__(self, name=None, mode='r', fileobj=None, secret_key=None,
-            **kwargs):
-        kwargs.pop('cryptor', None)
-        level_or_option = kwargs.pop('level_or_option', None)
-        zstd_dict = kwargs.pop('zstd_dict', None)
-        chunk_size = kwargs.pop('chunk_size', CHUNK_SIZE)
-        format_version = kwargs.pop('format_version', None)
-        allow_legacy = kwargs.pop('allow_legacy', True)
-        self.nacl_file = SurvivalZstdNaclFile(name, mode, fileobj=fileobj,
-            secret_key=secret_key, level_or_option=level_or_option,
-            zstd_dict=zstd_dict, chunk_size=chunk_size,
-            format_version=format_version, allow_legacy=allow_legacy,
-            **kwargs)
-        try:
-            tarfile.TarFile.__init__(self, fileobj=self.nacl_file,
-                mode=mode.replace('b', ''), **kwargs)
-        except Exception:
-            self.nacl_file.close()
-            raise
+    zstd_class = SurvivalZstdNaclFile
+    _encrypted_attr = 'nacl_file'
 
 
 class CofferSurvival(CofferStore):

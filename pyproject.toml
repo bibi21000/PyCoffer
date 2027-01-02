@@ -1,7 +1,7 @@
 [project]
 name = "pycoffer"
 version = "0.1.4"
-requires-python = ">= 3.9"
+requires-python = ">= 3.11"
 readme = "README.md"
 description = "A python xxxFile like ( ie GzipFile, BZ2File, ...) for manipulating coffer encrypted files."
 authors = [
@@ -13,13 +13,12 @@ maintainers = [
 packages = ["pycoffer"]
 dependencies = [
   "click",
-  "cofferfile >= 1.0.1",
-  "naclfile >= 1.0.1",
-  "aesfile >= 1.0.0",
+  "cofferfile >= 3.0.1, < 4",
+  "naclfile >= 3.0.1, < 4",
+  "aesfile >= 3.0.1, < 4",
   "pyyaml",
   "pyzstd",
   "filelock",
-  "importlib_metadata; python_version < '3.10'",
 ]
 classifiers = [
   # How mature is this project? Common values are
@@ -38,8 +37,6 @@ classifiers = [
 
   # Specify the Python versions you support here.
   "Programming Language :: Python :: 3",
-  "Programming Language :: Python :: 3.9",
-  "Programming Language :: Python :: 3.10",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
   "Programming Language :: Python :: 3.13",
@@ -83,14 +80,14 @@ fido = "pycoffer.plugins.fido:Fido"
 test = ["pytest", "coverage[toml]", "pytest-cov", "pytest-mock", "pytest-xdist", "pytest-random-order", "ruff", "bandit"]
 build = ["build", 'twine']
 # The built-in coffers (bank, store, market) need aesfile and naclfile
-cli = ["click", 'pyperclip', 'pyyaml', "naclfile >= 1.0.1", "aesfile >= 1.0.0"]
+cli = ["click", 'pyperclip', 'pyyaml', "naclfile >= 3.0.1, < 4", "aesfile >= 3.0.1, < 4"]
 doc = ["sphinx", "sphinxcontrib-programoutput", 'sphinx-pyproject', 'myst-parser']
 benchmark = ["pytest-ordering"]
 binaries = ["nuitka"]
-fernet = ["fernetfile >= 1.0.1"]
-tink = ["tinkfile >= 1.0.1"]
-nacl = ["naclfile >= 1.0.1"]
-aes = ["aesfile >= 1.0.0"]
+fernet = ["fernetfile >= 3.0.1, < 4"]
+tink = ["tinkfile >= 3.0.1, < 4"]
+nacl = ["naclfile >= 3.0.1, < 4"]
+aes = ["aesfile >= 3.0.1, < 4"]
 # apt install libpcsclite-dev python3-dev
 fido = ["fido2[pcsc]"]
 # fido = ["fido2[pcsc] >= 2"]

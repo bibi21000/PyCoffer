@@ -210,7 +210,7 @@ class Dev(Browser):
         data = {'size': len(content),
             'mode': stat.S_IMODE(os.lstat(full).st_mode),
             'modified': datetime.datetime.fromtimestamp(
-                os.path.getmtime(full), tz=datetime.timezone.utc)}
+                os.path.getmtime(full), tz=datetime.UTC)}
         try:
             data['content'] = content.decode('utf-8')
         except UnicodeDecodeError:

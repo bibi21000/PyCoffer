@@ -42,8 +42,9 @@ def test_contract_reflects_the_installed_code():
     contract = reader_contract()
     assert contract['reader'].startswith(f'pycoffer {version("pycoffer")}')
     assert contract['container_format'] == 1
+    assert contract['cipher_suite'] == 0
     assert contract['writes'] == 1
-    assert contract['reads'] == [0, 1]
+    assert contract['reads'] == [1]
     assert '<B16sQB' in contract['chunk_header']
     assert '26 bytes' in contract['chunk_header']
     assert '<8I' in contract['meta_header']
@@ -72,7 +73,7 @@ def test_contract_line_is_short():
     assert '\n' not in line
     assert f'pycoffer reader {version("pycoffer")}' in line
     assert 'container format 1' in line
-    assert 'reads 0 (legacy), 1' in line
+    assert 'reads 1' in line
     assert 'writes 1' in line
 
 
@@ -82,7 +83,7 @@ def test_contract_text_is_the_full_block():
     for heading in ('container format : 1', 'chunk header :',
             'meta header :', 'framing :', 'cryptor :', 'kdf profiles :',
             'survival coffers : KDF profile 3 pinned, legacy refused',
-            'reads : 0 (legacy), 1', 'writes : 1'):
+            'reads : 1', 'writes : 1'):
         assert heading in text, heading
 
 
@@ -91,6 +92,17 @@ def test_file_contract_on_a_real_coffer(tmp_path):
     assert readable
     assert any('chunks : ' in line for line in lines)
     assert any('verdict : readable by this reader' in line for line in lines)
+
+
+def test_file_contract_refuses_a_non_survival_coffer(tmp_path):
+    from pycoffer.coffers.store import CofferStore
+
+    path = tmp_path / 'store.coffer'
+    with CofferStore(str(path), mode='wb', **CofferStore.gen_params()) as ff:
+        ff.write(b'data', 'member.bin')
+    lines, readable = file_contract(path)
+    assert not readable
+    assert any('NOT readable by this reader' in line for line in lines)
 
 
 def test_file_contract_refuses_the_unencrypted_null_coffer(tmp_path):

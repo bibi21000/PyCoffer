@@ -151,7 +151,7 @@ def _zip_date():
         return ZIP_EPOCH
     try:
         moment = datetime.datetime.fromtimestamp(
-            int(epoch), datetime.timezone.utc)
+            int(epoch), datetime.UTC)
     except (ValueError, OverflowError, OSError):
         return ZIP_EPOCH
     return (max(moment.year, 1980), max(moment.month, 1),
@@ -339,7 +339,7 @@ def make_runtime(platform, dest, release=None, python_version='3.12',
                 + (proc.stderr.strip() or proc.stdout.strip())[-1000:])
     with open(os.path.join(runtime, 'RUNTIME.txt'), 'wt',
             encoding='utf-8') as f:
-        now = datetime.datetime.now(datetime.timezone.utc)
+        now = datetime.datetime.now(datetime.UTC)
         f.write('pycoffer portable runtime (layer 2, SURVIVAL_KEY.md D1)\n')
         f.write(f'platform : {platform}\n')
         f.write(f'machine : {machine}\n')

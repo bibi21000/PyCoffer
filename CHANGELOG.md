@@ -90,6 +90,9 @@ and this project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Changed
 
+- Require Python 3.11 or later and the CofferFile family 3.0.1 or later;
+  adapt the survival wrappers to the new shared zstd/tar layers while keeping
+  their pinned format 1 and cipher suite 0
 - Use yaml for configuration files instead of configparser
 - Automate the releases from CircleCI : an approval job tags the version of
   pyproject.toml, a tag pipeline rebuilds, checks the tag and creates the

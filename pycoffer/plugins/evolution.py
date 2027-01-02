@@ -132,6 +132,6 @@ class Evolution(Browser):
         self._add_entry('mail', arcname,
             {'size': len(content), 'messages': messages,
              'modified': datetime.datetime.fromtimestamp(
-                 os.path.getmtime(full), tz=datetime.timezone.utc),
+                 os.path.getmtime(full), tz=datetime.UTC),
              'content': content}, replace=replace)
         return 1
