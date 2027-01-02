@@ -102,7 +102,7 @@ class CofferEnv:
         self.location = os.path.join(self.tmpdir, 'test.coffer')
         self.conf = Config.generate('test', type=coffer_type, location=self.location)
         self.conffile = os.path.join(self.tmpdir, 'test.conf')
-        with open(self.conffile, 'wt') as f:
+        with open(self.conffile, 'wt', encoding='utf-8') as f:
             yaml.safe_dump(self.conf, f)
         os.chmod(self.conffile, 0o600)
 

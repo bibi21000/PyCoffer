@@ -76,6 +76,21 @@ def mask_name(name):
 # Names of the members (S3)
 # --------------------------------------------------------------------------
 
+_WINDOWS = os.name == 'nt'
+
+
+def _check_windows_path(name):
+    """On Windows, refuse a relative posix path which can't be written as it is.
+
+    A ":" is a drive (the path would leave the destination) or an NTFS stream,
+    and the trailing dots and spaces are silently removed by the system."""
+    if _WINDOWS is False:
+        return
+    for part in name.split('/'):
+        if ':' in part or part.endswith(('.', ' ')):
+            raise ValueError("Invalid name: can't be written on Windows")
+
+
 def _normalize_name(name):
     """Return the canonical name of a member, or raise a ValueError.
 
@@ -84,6 +99,9 @@ def _normalize_name(name):
     temporary directory have opaque names) but it is the path used when
     the files are extracted."""
     sname = str(name)
+    if _WINDOWS is True:
+        # "\\" is a separator there : it can't be a part of a file name
+        sname = sname.replace('\\', '/')
     if sname == '':
         raise ValueError("Invalid name: empty")
     if '\x00' in sname:
@@ -865,7 +883,7 @@ class Coffer:
         elif os.name == 'nt':
             # Windows fsync needs a writable file descriptor : opening
             # the file read-only fails with EBADF
-            flags = os.O_RDWR
+            flags = os.O_RDWR | getattr(os, 'O_BINARY', 0)
         fd = os.open(path, flags)
         try:
             os.fsync(fd)
@@ -1140,6 +1158,9 @@ class Coffer:
                 for member in members:
                     if not self._exists(member):
                         raise FileNotFoundError(errno.ENOENT, 'No such file in coffer')
+            # Check everything before writing anything
+            for member in members:
+                _check_windows_path(member.name)
             _makedirs_private(path)
             for member in members:
                 if member.subdir is not None:

@@ -26,7 +26,7 @@ from cofferfile.decorator import reify
 
 from pycoffer import main_lib, mask_name
 
-from . import CliInterface, FilePlugin, PluginInfo, ProfileInterface, classproperty
+from . import CliInterface, FilePlugin, PluginInfo, ProfileInterface, classproperty, safe_join
 
 log = logging.getLogger(__name__)
 
@@ -501,7 +501,7 @@ class Browser(FilePlugin, CliInterface, ProfileInterface):
                     written.append(native)
                 continue
             parts = [p for p in name.split('/') if p not in ('', '.', '..')]
-            path = os.path.join(target, *parts[:-1], parts[-1] + '.mbox')
+            path = safe_join(target, '/'.join(parts) + '.mbox')
             os.makedirs(os.path.dirname(path), exist_ok=True)
             with open(path, 'wb') as f:
                 f.write(content)

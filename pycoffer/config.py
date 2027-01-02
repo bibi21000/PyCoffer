@@ -28,6 +28,8 @@ def write_private(filename, text, append=False):
         flags = os.O_RDWR | os.O_CREAT | os.O_APPEND
     else:
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    # Windows : no text mode, it removes a trailing Ctrl-Z
+    flags |= getattr(os, 'O_BINARY', 0)
     fd = os.open(filename, flags, 0o600)
     try:
         prefix = ''
@@ -36,8 +38,11 @@ def write_private(filename, text, append=False):
             # we never put keys in a file the others can read
             _check_private(filename, fd=fd)
             size = os.fstat(fd).st_size
-            if size > 0 and os.pread(fd, 1, size - 1) != b'\n':
-                prefix = '\n'
+            if size > 0:
+                # os.pread doesn't exist on Windows
+                os.lseek(fd, size - 1, os.SEEK_SET)
+                if os.read(fd, 1) != b'\n':
+                    prefix = '\n'
         with os.fdopen(fd, 'a' if append else 'w', encoding='utf-8') as f:
             fd = None
             f.write(prefix + text)
@@ -69,7 +74,7 @@ class Config:
         self.chkmode = chkmode
         # ~ self.parser = configparser.ConfigParser()
         # ~ self.parser.read(filename)
-        with open(filename, 'r') as f:
+        with open(filename, 'r', encoding='utf-8-sig') as f:
             self.parser = self._imp_yaml.safe_load(f)
 
     @reify
@@ -114,7 +119,7 @@ class Config:
         if filename is None or os.path.isfile(filename) is False:
             parser = {}
         else:
-            with open(filename, 'r') as f:
+            with open(filename, 'r', encoding='utf-8-sig') as f:
                 parser = cls._imp_yaml.safe_load(f)
         return cls._get_defaults(parser)
 
@@ -188,7 +193,7 @@ class Config:
             if filename is None:
                 parser = {}
             else:
-                with open(filename, 'r') as f:
+                with open(filename, 'r', encoding='utf-8-sig') as f:
                     parser = self._imp_yaml.safe_load(f)
             defaults = self._get_defaults(parser)
 

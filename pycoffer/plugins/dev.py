@@ -35,7 +35,7 @@ from typing import ClassVar
 
 from pycoffer import mask_name
 
-from . import classproperty
+from . import classproperty, safe_join
 from .browser import Browser, BrowserInfoPublic
 
 log = logging.getLogger(__name__)
@@ -226,7 +226,7 @@ class Dev(Browser):
             if content is None:
                 log.warning("No content in %s entry %r : skipped", category, name)
                 continue
-            path = os.path.join(target, *name.split('/'))
+            path = safe_join(target, name)
             if os.path.exists(path):
                 log.warning("Not overwriting the existing %s", mask_name(path))
                 continue

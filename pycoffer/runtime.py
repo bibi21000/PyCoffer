@@ -327,7 +327,7 @@ def make_runtime(platform, dest, release=None, python_version='3.12',
              ('import cofferfile, pyzstd, filelock, click, yaml, '
               'naclfile, aesfile, nacl')]):
         try:
-            proc = subprocess.run(cmd, capture_output=True, text=True,
+            proc = subprocess.run(cmd, capture_output=True, text=True, errors='replace',
                 timeout=900, check=False, env=env)
         except (OSError, subprocess.TimeoutExpired) as exc:
             raise RuntimeError_(

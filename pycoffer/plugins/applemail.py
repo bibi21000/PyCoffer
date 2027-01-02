@@ -25,7 +25,7 @@ import os
 import plistlib
 from typing import ClassVar
 
-from . import classproperty
+from . import classproperty, safe_join
 from .browser import Browser, BrowserInfoPublic
 
 log = logging.getLogger(__name__)
@@ -163,7 +163,7 @@ class AppleMail(Browser):
     def _mail_into_profile(self, name, content, target):
         """Write the mailbox in the '<name>.mbox/mbox' layout of a Mail directory"""
         parts = [p for p in name.split('/') if p]
-        path = os.path.join(target, *parts[:-1], parts[-1] + '.mbox', 'mbox')
+        path = safe_join(target, '/'.join(parts) + '.mbox/mbox')
         if os.path.exists(path):
             log.warning("Not overwriting the existing mailbox %s", path)
             return None

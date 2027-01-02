@@ -81,7 +81,7 @@ def generate(coffer, type, location, backup, output, append):
         print(text)
         return
     if append is True and os.path.isfile(output):
-        with open(output, 'r') as f:
+        with open(output, 'r', encoding='utf-8-sig') as f:
             existing = yaml.safe_load(f)
         if isinstance(existing, dict) and coffer in existing:
             raise click.ClickException(f'{coffer!r} is already in {output} : nothing written.')

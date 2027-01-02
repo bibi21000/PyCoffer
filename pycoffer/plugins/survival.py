@@ -217,7 +217,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                         best = (mnt, parts[2])
             return best[1] if best is not None else None
         try:
-            proc = subprocess.run(['mount'], capture_output=True, text=True,
+            proc = subprocess.run(['mount'], capture_output=True, text=True, errors='replace',
                 timeout=60, check=False)
         except (OSError, subprocess.TimeoutExpired):
             return None
@@ -331,7 +331,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
     @classmethod
     def _mounts_darwin(cls):
         try:
-            proc = subprocess.run(['mount'], capture_output=True, text=True,
+            proc = subprocess.run(['mount'], capture_output=True, text=True, errors='replace',
                 timeout=60, check=False)
         except (OSError, subprocess.TimeoutExpired):
             return []
@@ -445,7 +445,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         try:
             proc = subprocess.run(['lsblk', '-J', '-o',
                 'NAME,TRAN,RM,FSTYPE,MOUNTPOINT,LABEL'],
-                capture_output=True, text=True, timeout=60, check=False)
+                capture_output=True, text=True, errors='replace', timeout=60, check=False)
         except (OSError, subprocess.TimeoutExpired):
             proc = None
         data = None
@@ -606,7 +606,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         sources = sorted(glob.glob(os.path.join(src, '*.c')))
         try:
             proc = subprocess.run([cc, '-O2', *extra, '-o', out, *sources],
-                capture_output=True, text=True, timeout=600, check=False)
+                capture_output=True, text=True, errors='replace', timeout=600, check=False)
         except (OSError, subprocess.TimeoutExpired):
             return None
         return proc if proc.returncode == 0 else None
@@ -643,7 +643,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                 return
             try:
                 check = subprocess.run([out, '--selftest', vectors],
-                    capture_output=True, text=True, timeout=300, check=False)
+                    capture_output=True, text=True, errors='replace', timeout=300, check=False)
                 ok = check.returncode == 0
                 detail = '' if ok else (check.stderr.strip().splitlines()
                     or ['unknown error'])[-1]
@@ -1127,7 +1127,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         try:
             proc = subprocess.run(
                 [sys.executable, '-B', pyz, '--help'],
-                capture_output=True, text=True, timeout=300, check=False,
+                capture_output=True, text=True, errors='replace', timeout=300, check=False,
                 env=dict(os.environ, PYTHONDONTWRITEBYTECODE='1'))
         except (OSError, subprocess.TimeoutExpired) as exc:
             errors.append(f'{PYZ_NAME}: failed to run ({type(exc).__name__}: {exc})')
@@ -1195,7 +1195,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
             sources = sorted(glob.glob(os.path.join(src, '*.c')))
             try:
                 proc = subprocess.run([cc, '-O2', '-o', binary] + sources,
-                    capture_output=True, text=True, timeout=600, check=False)
+                    capture_output=True, text=True, errors='replace', timeout=600, check=False)
             except (OSError, subprocess.TimeoutExpired) as exc:
                 errors.append(f'layer 3: compile failed ({type(exc).__name__}: {exc})')
                 return
@@ -1213,7 +1213,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
         try:
             proc = subprocess.run([binary, '--selftest',
                 os.path.join(src, 'vectors')],
-                capture_output=True, text=True, timeout=300, check=False)
+                capture_output=True, text=True, errors='replace', timeout=300, check=False)
         except (OSError, subprocess.TimeoutExpired) as exc:
             errors.append(f'layer 3: selftest failed ({type(exc).__name__}: {exc})')
             return
@@ -1239,7 +1239,7 @@ class Survival(OtherPlugin, CliInterface, ProfileInterface):
                     ff.write(payload, 'drill/member.bin')
                 proc = subprocess.run(
                     [binary, 'extract', coffer, out, key.hex()],
-                    capture_output=True, text=True, timeout=300, check=False)
+                    capture_output=True, text=True, errors='replace', timeout=300, check=False)
                 if proc.returncode != 0:
                     detail = (proc.stderr.strip().splitlines() or ['unknown error'])[-1]
                     errors.append(f'layer 3: extraction failed ({detail[:200]})')

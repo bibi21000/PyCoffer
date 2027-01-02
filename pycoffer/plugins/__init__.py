@@ -3,6 +3,7 @@ __email__ = 'bibi21000@gmail.com'
 
 import datetime
 import logging
+import os
 from typing import ClassVar
 
 from cofferfile.decorator import reify
@@ -11,6 +12,17 @@ log = logging.getLogger(__name__)
 
 CATEGORIES = ('coffer', 'file', 'other', 'auth')
 """The known plugin categories."""
+
+
+def safe_join(target, name):
+    """The path of name (a relative posix path read in a coffer) in target.
+
+    A coffer can be hostile : raise a ValueError if the path leaves target."""
+    # Late import : pycoffer imports this module
+    from pycoffer import _check_windows_path, _normalize_name
+    normalized = _normalize_name(name)
+    _check_windows_path(normalized)
+    return os.path.join(target, *normalized.split('/'))
 
 
 class PluginError(Exception):

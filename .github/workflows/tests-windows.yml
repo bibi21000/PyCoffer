@@ -31,7 +31,7 @@ jobs:
       - name: Run the core suite on Windows
         env:
           GITHUB_TOKEN: ${{ github.token }}
-        run: pytest tests/test_coffer.py tests/test_store.py tests/test_bank.py tests/test_null.py tests/test_market.py tests/test_contract.py tests/test_vectors.py tests/test_runtime.py
+        run: pytest tests/test_coffer.py tests/test_store.py tests/test_bank.py tests/test_null.py tests/test_market.py tests/test_contract.py tests/test_vectors.py tests/test_runtime.py tests/test_windows.py
       # The browser and mail plugins build fake profiles with the stdlib only
       # and fake the platform (os.name, os.uname) : they run the same on every
       # OS and prove the paths of the 3 platforms (see MULTIOS.md)

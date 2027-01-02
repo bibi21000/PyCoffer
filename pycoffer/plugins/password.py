@@ -136,7 +136,7 @@ class Password(FilePlugin, CliInterface, ProfileInterface):
 
     def import_chrome(self, filename, replace=True):
         """Import chrome passwords from filename"""
-        with open(filename) as csv_file:
+        with open(filename, encoding='utf-8-sig', newline='') as csv_file:
             csv_reader = self._imp_lib_csv.reader(csv_file, delimiter=',')
             line_count = 0
             for row in csv_reader:
