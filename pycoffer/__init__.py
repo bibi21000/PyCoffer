@@ -79,16 +79,23 @@ def mask_name(name):
 _WINDOWS = os.name == 'nt'
 
 
+_WINDOWS_DEVICES = frozenset(['CON', 'PRN', 'AUX', 'NUL', 'CONIN$', 'CONOUT$']
+    + [f'{port}{num}' for port in ('COM', 'LPT') for num in '0123456789\u00b9\u00b2\u00b3'])
+
+
 def _check_windows_path(name):
     """On Windows, refuse a relative posix path which can't be written as it is.
 
     A ":" is a drive (the path would leave the destination) or an NTFS stream,
-    and the trailing dots and spaces are silently removed by the system."""
+    the trailing dots and spaces are silently removed by the system, and some
+    names are devices, whatever their extension (writing to "NUL" loses the data)."""
     if _WINDOWS is False:
         return
     for part in name.split('/'):
         if ':' in part or part.endswith(('.', ' ')):
             raise ValueError("Invalid name: can't be written on Windows")
+        if part.split('.')[0].rstrip(' ').upper() in _WINDOWS_DEVICES:
+            raise ValueError("Invalid name: reserved on Windows")
 
 
 def _normalize_name(name):

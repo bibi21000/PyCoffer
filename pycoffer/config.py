@@ -10,6 +10,8 @@ from importlib.metadata import entry_points
 # ~ import configparser
 from cofferfile.decorator import reify
 
+from pycoffer import winacl
+
 
 def write_private(filename, text, append=False):
     """Write text in a file which only the user can read (0600), whatever the umask.
@@ -30,8 +32,24 @@ def write_private(filename, text, append=False):
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
     # Windows : no text mode, it removes a trailing Ctrl-Z
     flags |= getattr(os, 'O_BINARY', 0)
-    fd = os.open(filename, flags, 0o600)
     try:
+        fd = os.open(filename, flags | os.O_EXCL, 0o600)
+        created = True
+    except FileExistsError:
+        if append is not True:
+            raise
+        fd = os.open(filename, flags, 0o600)
+        created = False
+    try:
+        if created and os.name == 'nt':
+            # The mode is ignored : set the rights before writing the secrets
+            try:
+                winacl.make_private(filename)
+            except OSError:
+                os.close(fd)
+                fd = None
+                os.remove(filename)
+                raise
         prefix = ''
         if append is True:
             # A file we didn't create : its rights are not ours to decide, but
@@ -53,6 +71,9 @@ def write_private(filename, text, append=False):
 
 def _check_private(filename, fd=None):
     """Raise a PermissionError if the others (group, world) can access the file"""
+    if os.name == 'nt':
+        winacl.check_private(filename)
+        return
     if os.name != 'posix':  # pragma: no cover
         return
     st = os.fstat(fd) if fd is not None else os.stat(filename)
@@ -86,7 +107,7 @@ class Config:
     def check_perms(self, exc=True):
         """Check user right on config file : nothing for the group and the others (600 or 400).
 
-        Not checked on systems which don't have posix rights."""
+        On Windows, the access control list of the file is checked."""
         try:
             _check_private(self.filename)
         except PermissionError:
