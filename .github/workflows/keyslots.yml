@@ -28,7 +28,7 @@ jobs:
           python -m pip install cofferfile@git+https://github.com/bibi21000/CofferFile fernetfile@git+https://github.com/bibi21000/FernetFile naclfile@git+https://github.com/bibi21000/NaclFile aesfile@git+https://github.com/bibi21000/AesFile tinkfile@git+https://github.com/bibi21000/TinkFile
           python -m pip install -e ".[cli,fido,test]" "fido2>=2,<3"
       - name: Tests
-        run: pytest tests/test_keyslots.py tests/test_keyfile.py tests/test_hwkey.py tests/test_keyslots_portability.py
+        run: pytest tests/test_keyslots.py tests/test_keyfile.py tests/test_hwkey.py tests/test_keys_cli.py tests/test_keyslots_portability.py
       - name: Create a coffer on this OS
         run: python -m tests.keyslots_cross create out
       - uses: actions/upload-artifact@v4
