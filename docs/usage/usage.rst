@@ -4,35 +4,37 @@ PyCoffer usage
 Get help
 ---------------------
 
-.. program-output:: /home/runner/.local/bin/pycoffer --help
+.. program-output:: pycoffer --help
 
 Manage files
 ---------------------
 
-.. program-output:: /home/runner/.local/bin/pycoffer ls --help
+.. program-output:: pycoffer ls --help
 
-.. program-output:: /home/runner/.local/bin/pycoffer add --help
+.. program-output:: pycoffer add --help
 
-.. program-output:: /home/runner/.local/bin/pycoffer extract --help
+.. program-output:: pycoffer extract --help
 
-.. program-output:: /home/runner/.local/bin/pycoffer delete --help
+.. program-output:: pycoffer delete --help
 
 Plugins
 ---------------------
 
-.. program-output:: /home/runner/.local/bin/pycoffer crypt --help
+.. program-output:: pycoffer crypt --help
 
-.. program-output:: /home/runner/.local/bin/pycoffer decrypt --help
+.. program-output:: pycoffer decrypt --help
 
-.. program-output:: /home/runner/.local/bin/pycoffer password --help
+.. program-output:: pycoffer password --help
 
-.. program-output:: /home/runner/.local/bin/pycoffer rsync --help
+.. program-output:: pycoffer rsync --help
 
-.. program-output:: /home/runner/.local/bin/pycoffer fido --help
+.. program-output:: pycoffer fido --help
+
+.. program-output:: pycoffer keys --help
 
 Tools
 ---------------------
 
-.. program-output:: /home/runner/.local/bin/pycoffer generate --help
+.. program-output:: pycoffer generate --help
 
-.. program-output:: /home/runner/.local/bin/pycoffer check --help
+.. program-output:: pycoffer check --help
