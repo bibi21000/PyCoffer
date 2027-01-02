@@ -44,6 +44,19 @@ pycoffer_static.bin: venv_nuitka
 #~ 	./venv_nuitka/bin/nuitka --show-progress --remove-output --include-package=pycoffer --include-package=cofferfile --include-package=fernetfile --include-package=tinkfile --include-package=naclfile --onefile ./venv_nuitka/bin/pycoffer --output-dir=
 	./venv_nuitka/bin/nuitka --include-distribution-metadata=pycoffer --include-distribution-metadata=cofferfile --include-distribution-metadata=aesfile --include-distribution-metadata=naclfile --remove-output --onefile ./venv_nuitka/bin/pycoffer_static --output-dir=
 
+# Set the minimum version of cofferfile in pyproject.toml from PyPI:
+#   make pin-cofferfile                              latest release
+#   make pin-cofferfile COFFERFILE_VERSION=2.0.2     given release
+pin-cofferfile:
+	${PYTHON} scripts/pin_cofferfile.py ${COFFERFILE_VERSION}
+
+# Source archive: `make src.zip`
+COMMONSFILES = AUDITS.md CHANGELOG.md pyproject.toml README.md SECURITY.md tests UPGRADING.md LICENSE
+
+src.zip:
+	rm -f $@
+	zip -r $@ pycoffer ${COMMONSFILES} -x '*__pycache__*'
+
 build:
 	rm -rf dist
 	./venv/bin/python3 -m build

@@ -46,6 +46,14 @@ jobs:
             msvc: true
             build: cl -nologo -TC -W4 -WX -c extractor.c && cl -nologo -TC -O2 -c tweetnacl.c zstddeclib.c && cl -nologo -Fe:extractor.exe extractor.obj tweetnacl.obj zstddeclib.obj
             run: ./extractor.exe --selftest vectors
+          - name: linux-stretch-2019
+            os: debian-stretch
+            build: gcc -std=c99 -pedantic -Wall -Wextra -Werror -O1 -c extractor.c && gcc -O2 -c tweetnacl.c zstddeclib.c && gcc -o extractor extractor.o tweetnacl.o zstddeclib.o
+            run: ./extractor --selftest vectors
+          - name: linux-etch-2007
+            os: debian-etch
+            build: gcc -std=c99 -pedantic -Wall -Wextra -Werror -O1 -c extractor.c && gcc -O2 -c tweetnacl.c zstddeclib.c && gcc -o extractor extractor.o tweetnacl.o zstddeclib.o
+            run: ./extractor --selftest vectors
     steps:
       - uses: actions/checkout@v4
       - name: Install tcc
