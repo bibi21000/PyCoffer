@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Backup and recovery &#8212; PyCoffer  documentation</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=27fed22d" />
+    <script src="../_static/documentation_options.js?v=5929fcd5"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="Troubleshooting" href="troubleshooting.html" />
+    <link rel="prev" title="Hardware keys and passphrases" href="keys.html" />
+   
+  <link rel="stylesheet" href="../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="backup-and-recovery">
+<h1>Backup and recovery<a class="headerlink" href="#backup-and-recovery" title="Link to this heading">¶</a></h1>
+<p>Keep your data on three media, one of them elsewhere. Keep the keys apart from it.</p>
+<section id="survival-usb-key">
+<h2>Survival USB key<a class="headerlink" href="#survival-usb-key" title="Link to this heading">¶</a></h2>
+<p>Use <code class="docutils literal notranslate"><span class="pre">survival</span></code> coffers, a FAT32 or exFAT stick, and the profile <code class="docutils literal notranslate"><span class="pre">survival-key</span></code>:</p>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pycoffer</span> <span class="n">profile</span> <span class="n">run</span> <span class="n">survival</span><span class="o">-</span><span class="n">key</span>
+<span class="n">pycoffer</span> <span class="n">drill</span>  <span class="n">TARGET</span>          <span class="c1"># prove that the key can be read back</span>
+<span class="n">pycoffer</span> <span class="n">update</span> <span class="n">TARGET</span>          <span class="c1"># after changes</span>
+<span class="n">pycoffer</span> <span class="n">paper</span>  <span class="n">TARGET</span>          <span class="c1"># sheet to print and keep with the keys</span>
+</pre></div>
+</div>
+<p>The stick must never hold the decryption keys.</p>
+</section>
+<section id="splitting-a-key">
+<h2>Splitting a key<a class="headerlink" href="#splitting-a-key" title="Link to this heading">¶</a></h2>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pycoffer</span> <span class="n">split</span> <span class="n">KEY</span> <span class="o">-</span><span class="n">n</span> <span class="mi">3</span> <span class="o">-</span><span class="n">t</span> <span class="mi">2</span> <span class="o">-</span><span class="n">d</span> <span class="n">SHARES_DIRECTORY</span>
+<span class="n">pycoffer</span> <span class="n">join</span> <span class="n">share</span><span class="o">-</span><span class="mi">1</span><span class="o">-</span><span class="n">of</span><span class="o">-</span><span class="mf">3.</span><span class="n">txt</span> <span class="n">share</span><span class="o">-</span><span class="mi">3</span><span class="o">-</span><span class="n">of</span><span class="o">-</span><span class="mf">3.</span><span class="n">txt</span> <span class="o">-</span><span class="n">o</span> <span class="n">key</span><span class="o">.</span><span class="n">hex</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">KEY</span></code> on the command line stays in the shell history : do it on an offline
+machine and clear the history. Store each share in a different place, and delete
+<code class="docutils literal notranslate"><span class="pre">key.hex</span></code> after use.</p>
+</section>
+<section id="recovering">
+<h2>Recovering<a class="headerlink" href="#recovering" title="Link to this heading">¶</a></h2>
+<p>Use an offline machine or a live USB system. Verify <code class="docutils literal notranslate"><span class="pre">MANIFEST.sha256</span></code> against
+the paper sheet before running anything from the stick. See
+<a class="reference internal" href="../usage/rescue.html"><span class="doc">PyCoffer Long Time Backup</span></a> and <code class="docutils literal notranslate"><span class="pre">SURVIVAL_KEY.md</span></code>.</p>
+</section>
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../index.html">PyCoffer</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1 current"><a class="reference internal" href="index.html">User guide</a><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="quickstart.html">Quick guide</a></li>
+<li class="toctree-l2"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l2"><a class="reference internal" href="concepts.html">Concepts and configuration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="files.html">Files, passwords and plugins</a></li>
+<li class="toctree-l2"><a class="reference internal" href="keys.html">Hardware keys and passphrases</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Backup and recovery</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#survival-usb-key">Survival USB key</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#splitting-a-key">Splitting a key</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#recovering">Recovering</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../usage/index.html">User manual</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../dev/index.html">Developer manual</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../api/modules.html">API</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../index.html">Documentation overview</a><ul>
+  <li><a href="index.html">User guide</a><ul>
+      <li>Previous: <a href="keys.html" title="previous chapter">Hardware keys and passphrases</a></li>
+      <li>Next: <a href="troubleshooting.html" title="next chapter">Troubleshooting</a></li>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="../_sources/guide/backup.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>

@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+
+<html lang="en" data-content_root="../">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" /><meta name="viewport" content="width=device-width, initial-scale=1" />
+
+    <title>Hardware keys and passphrases &#8212; PyCoffer  documentation</title>
+    <link rel="stylesheet" type="text/css" href="../_static/pygments.css?v=5ecbeea2" />
+    <link rel="stylesheet" type="text/css" href="../_static/basic.css?v=b08954a9" />
+    <link rel="stylesheet" type="text/css" href="../_static/alabaster.css?v=27fed22d" />
+    <script src="../_static/documentation_options.js?v=5929fcd5"></script>
+    <script src="../_static/doctools.js?v=fd6eb6e6"></script>
+    <script src="../_static/sphinx_highlight.js?v=6ffebe34"></script>
+    <link rel="index" title="Index" href="../genindex.html" />
+    <link rel="search" title="Search" href="../search.html" />
+    <link rel="next" title="Backup and recovery" href="backup.html" />
+    <link rel="prev" title="Files, passwords and plugins" href="files.html" />
+   
+  <link rel="stylesheet" href="../_static/custom.css" type="text/css" />
+  
+
+  
+  
+
+  </head><body>
+  
+
+    <div class="document">
+      <div class="documentwrapper">
+        <div class="bodywrapper">
+          
+
+          <div class="body" role="main">
+            
+  <section id="hardware-keys-and-passphrases">
+<h1>Hardware keys and passphrases<a class="headerlink" href="#hardware-keys-and-passphrases" title="Link to this heading">¶</a></h1>
+<p>A random master key encrypts the coffer. Each <strong>slot</strong> of the key file holds a
+copy of it, sealed for one FIDO2 key or one passphrase. Any slot opens the coffer.</p>
+<div class="admonition note">
+<p class="admonition-title">Note</p>
+<p>This is a new feature, tested with simulated keys. Try it with your own keys
+and unimportant data first, on every system you use.</p>
+</div>
+<section id="requirements">
+<h2>Requirements<a class="headerlink" href="#requirements" title="Link to this heading">¶</a></h2>
+<p>For hardware keys : <code class="docutils literal notranslate"><span class="pre">pip</span> <span class="pre">install</span> <span class="pre">&quot;fido2&gt;=2,&lt;3&quot;</span></code>, a FIDO2 key with the
+<code class="docutils literal notranslate"><span class="pre">hmac-secret</span></code> extension, and a PIN. On Linux the udev rules of <code class="docutils literal notranslate"><span class="pre">libfido2</span></code>
+may be needed. Passphrases need no hardware.</p>
+</section>
+<section id="commands">
+<h2>Commands<a class="headerlink" href="#commands" title="Link to this heading">¶</a></h2>
+<div class="highlight-default notranslate"><div class="highlight"><pre><span></span><span class="n">pycoffer</span> <span class="n">keys</span> <span class="n">init</span>   <span class="n">coffer</span><span class="o">.</span><span class="n">pcof</span>                  <span class="c1"># first hardware key</span>
+<span class="n">pycoffer</span> <span class="n">keys</span> <span class="n">add</span>    <span class="n">coffer</span><span class="o">.</span><span class="n">pcof</span>                  <span class="c1"># second hardware key</span>
+<span class="n">pycoffer</span> <span class="n">keys</span> <span class="nb">list</span>   <span class="n">coffer</span><span class="o">.</span><span class="n">pcof</span>
+<span class="n">pycoffer</span> <span class="n">keys</span> <span class="n">remove</span> <span class="n">coffer</span><span class="o">.</span><span class="n">pcof</span> <span class="mi">2</span>
+
+<span class="n">pycoffer</span> <span class="n">keys</span> <span class="n">init</span> <span class="n">coffer</span><span class="o">.</span><span class="n">pcof</span> <span class="o">--</span><span class="n">passphrase</span>       <span class="c1"># no hardware</span>
+<span class="n">pycoffer</span> <span class="n">keys</span> <span class="n">add</span>  <span class="n">coffer</span><span class="o">.</span><span class="n">pcof</span> <span class="o">--</span><span class="n">passphrase</span>
+<span class="n">pycoffer</span> <span class="n">keys</span> <span class="n">add</span>  <span class="n">coffer</span><span class="o">.</span><span class="n">pcof</span> <span class="o">--</span><span class="n">unlock</span><span class="o">-</span><span class="n">passphrase</span>   <span class="c1"># open with the passphrase</span>
+</pre></div>
+</div>
+<p><code class="docutils literal notranslate"><span class="pre">list</span></code> needs no key, and its output is therefore not authenticated.</p>
+</section>
+<section id="using-the-content">
+<h2>Using the content<a class="headerlink" href="#using-the-content" title="Link to this heading">¶</a></h2>
+<div class="admonition important">
+<p class="admonition-title">Important</p>
+<p><code class="docutils literal notranslate"><span class="pre">pycoffer</span> <span class="pre">add</span></code>, <code class="docutils literal notranslate"><span class="pre">ls</span></code> and <code class="docutils literal notranslate"><span class="pre">extract</span></code> do <strong>not</strong> work yet with these
+coffers, and no command stores files in them. Use <code class="docutils literal notranslate"><span class="pre">generate</span></code> coffers for
+daily work until then.</p>
+</div>
+<p>From Python, with a passphrase coffer :</p>
+<div class="highlight-python notranslate"><div class="highlight"><pre><span></span><span class="kn">from</span><span class="w"> </span><span class="nn">getpass</span><span class="w"> </span><span class="kn">import</span> <span class="n">getpass</span>
+
+<span class="kn">from</span><span class="w"> </span><span class="nn">pycoffer</span><span class="w"> </span><span class="kn">import</span> <span class="n">keyfile</span><span class="p">,</span> <span class="n">passphrase</span><span class="p">,</span> <span class="n">rekey</span>
+<span class="kn">from</span><span class="w"> </span><span class="nn">pycoffer.coffers.bank</span><span class="w"> </span><span class="kn">import</span> <span class="nb">open</span> <span class="k">as</span> <span class="n">bank_open</span>
+
+<span class="n">path</span> <span class="o">=</span> <span class="s1">'coffer.pcof'</span>
+<span class="k">with</span> <span class="n">rekey</span><span class="o">.</span><span class="n">locked</span><span class="p">(</span><span class="n">path</span><span class="p">):</span>
+    <span class="n">master</span> <span class="o">=</span> <span class="n">passphrase</span><span class="o">.</span><span class="n">unlock</span><span class="p">(</span><span class="n">keyfile</span><span class="o">.</span><span class="n">load</span><span class="p">(</span><span class="n">path</span><span class="p">),</span> <span class="n">getpass</span><span class="p">())</span>
+    <span class="k">with</span> <span class="n">bank_open</span><span class="p">(</span><span class="n">path</span><span class="p">,</span> <span class="s1">'ab'</span><span class="p">,</span> <span class="o">**</span><span class="n">keyfile</span><span class="o">.</span><span class="n">coffer_keys</span><span class="p">(</span><span class="n">master</span><span class="p">))</span> <span class="k">as</span> <span class="n">coffer</span><span class="p">:</span>
+        <span class="n">coffer</span><span class="o">.</span><span class="n">write</span><span class="p">(</span><span class="sa">b</span><span class="s1">'my note'</span><span class="p">,</span> <span class="s1">'note.txt'</span><span class="p">)</span>
+</pre></div>
+</div>
+</section>
+<section id="removing-a-key">
+<h2>Removing a key<a class="headerlink" href="#removing-a-key" title="Link to this heading">¶</a></h2>
+<p>Make a copy of the coffer and its <code class="docutils literal notranslate"><span class="pre">.keys</span></code> file first. An interrupted removal is
+finished or cancelled by the next <code class="docutils literal notranslate"><span class="pre">pycoffer</span> <span class="pre">keys</span></code> command. A FAT or exFAT stick
+unplugged during a write can still be damaged. Destroy the copy once the result
+is checked.</p>
+</section>
+<section id="the-older-fido-plugin">
+<h2>The older <code class="docutils literal notranslate"><span class="pre">fido</span></code> plugin<a class="headerlink" href="#the-older-fido-plugin" title="Link to this heading">¶</a></h2>
+<p>With <code class="docutils literal notranslate"><span class="pre">auth:</span> <span class="pre">fido</span></code> a spare key cannot open the coffer (issue #3) : each key
+computes a different secret. Use <code class="docutils literal notranslate"><span class="pre">pycoffer</span> <span class="pre">keys</span></code> for several keys.</p>
+</section>
+</section>
+
+
+          </div>
+          
+        </div>
+      </div>
+      <div class="sphinxsidebar" role="navigation" aria-label="Main">
+        <div class="sphinxsidebarwrapper">
+<h1 class="logo"><a href="../index.html">PyCoffer</a></h1>
+
+
+
+
+
+
+
+
+
+<search id="searchbox" style="display: none" role="search">
+    <div class="searchformwrapper">
+    <form class="search" action="../search.html" method="get">
+      <input type="text" name="q" aria-labelledby="searchlabel" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Search"/>
+      <input type="submit" value="Go" />
+    </form>
+    </div>
+</search>
+<script>document.getElementById('searchbox').style.display = "block"</script><h3>Navigation</h3>
+<p class="caption" role="heading"><span class="caption-text">Contents:</span></p>
+<ul class="current">
+<li class="toctree-l1 current"><a class="reference internal" href="index.html">User guide</a><ul class="current">
+<li class="toctree-l2"><a class="reference internal" href="quickstart.html">Quick guide</a></li>
+<li class="toctree-l2"><a class="reference internal" href="security.html">Security</a></li>
+<li class="toctree-l2"><a class="reference internal" href="concepts.html">Concepts and configuration</a></li>
+<li class="toctree-l2"><a class="reference internal" href="files.html">Files, passwords and plugins</a></li>
+<li class="toctree-l2 current"><a class="current reference internal" href="#">Hardware keys and passphrases</a><ul>
+<li class="toctree-l3"><a class="reference internal" href="#requirements">Requirements</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#commands">Commands</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#using-the-content">Using the content</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#removing-a-key">Removing a key</a></li>
+<li class="toctree-l3"><a class="reference internal" href="#the-older-fido-plugin">The older <code class="docutils literal notranslate"><span class="pre">fido</span></code> plugin</a></li>
+</ul>
+</li>
+<li class="toctree-l2"><a class="reference internal" href="backup.html">Backup and recovery</a></li>
+<li class="toctree-l2"><a class="reference internal" href="troubleshooting.html">Troubleshooting</a></li>
+</ul>
+</li>
+<li class="toctree-l1"><a class="reference internal" href="../usage/index.html">User manual</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../dev/index.html">Developer manual</a></li>
+<li class="toctree-l1"><a class="reference internal" href="../api/modules.html">API</a></li>
+</ul>
+
+<div class="relations">
+<h3>Related Topics</h3>
+<ul>
+  <li><a href="../index.html">Documentation overview</a><ul>
+  <li><a href="index.html">User guide</a><ul>
+      <li>Previous: <a href="files.html" title="previous chapter">Files, passwords and plugins</a></li>
+      <li>Next: <a href="backup.html" title="next chapter">Backup and recovery</a></li>
+  </ul></li>
+  </ul></li>
+</ul>
+</div>
+
+
+
+
+
+
+
+
+        </div>
+      </div>
+      <div class="clearer"></div>
+    </div>
+    <div class="footer">
+      &#169;.
+      
+      |
+      Powered by <a href="https://www.sphinx-doc.org/">Sphinx 9.1.1</a>
+      &amp; <a href="https://alabaster.readthedocs.io">Alabaster 1.0.0</a>
+      
+      |
+      <a href="../_sources/guide/keys.rst.txt"
+          rel="nofollow">Page source</a>
+    </div>
+
+    
+
+    
+  </body>
+</html>
